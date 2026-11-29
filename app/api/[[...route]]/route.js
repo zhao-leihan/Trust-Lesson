@@ -1201,7 +1201,8 @@ app.post("/auth/verify", async (c) => {
 
   // In production: verify EIP-4361 signature using viem verifyMessage
   // For now: accept any signature in dev mode
-  const isDev = !process.env.DATABASE_URL || process.env.DATABASE_URL.includes("localhost");
+  const activeDbUrl = process.env.TESTNET_DATABASE_URL || process.env.MAINNET_DATABASE_URL || process.env.DATABASE_URL;
+  const isDev = !activeDbUrl || activeDbUrl.includes("localhost");
   let user = null;
 
   try {
