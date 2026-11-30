@@ -375,46 +375,74 @@ export default function ClassroomDetailPage() {
     }
   };
 
-  // End Mentorship & Release Escrow
+  // End Mentorship & Release Escrow (1x Gasless EIP-712 Signature)
   const handleCompleteAndRelease = async () => {
     setCompletingEscrow(true);
     try {
+      let signature = null;
+      let deadline = null;
       let clientTxHash = null;
-      if (typeof window !== "undefined" && window.ethereum && enrollment?.onchainSessionId !== undefined && enrollment?.onchainSessionId !== null) {
-        try {
-          const { ethers } = await import("ethers");
-          const provider = new ethers.BrowserProvider(window.ethereum);
-          const signer = await provider.getSigner().catch(() => null);
-          const signerAddress = signer ? await signer.getAddress().catch(() => null) : null;
-          const routerAddress = process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
 
-          if (signer && routerAddress && signerAddress) {
-            const routerAbi = [
-              "function releaseEscrow(uint256 sessionId) external",
-              "function confirmMilestone(uint256 sessionId, uint256 milestoneIndex) external",
-              "function getSession(uint256 sessionId) external view returns (address learner, address mentor, uint256 totalAmount, uint256 platformFeeAmount, uint8 status, uint256 createdAt, uint256 milestoneCount)",
-            ];
-            const routerContract = new ethers.Contract(routerAddress, routerAbi, signer);
-            const sess = await routerContract.getSession(enrollment.onchainSessionId).catch(() => null);
-            const isAuthorized = sess && (
-              signerAddress.toLowerCase() === sess[0]?.toLowerCase() ||
-              signerAddress.toLowerCase() === sess[1]?.toLowerCase()
+      if (enrollment?.onchainSessionId !== undefined && enrollment?.onchainSessionId !== null) {
+        if (typeof window === "undefined" || !window.ethereum) {
+          throw new Error("Please connect your Web3 wallet (MetaMask) to sign the escrow release.");
+        }
+
+        const { ethers } = await import("ethers");
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        await provider.send("eth_requestAccounts", []);
+        const signer = await provider.getSigner();
+        const signerAddress = await signer.getAddress();
+        const network = await provider.getNetwork();
+        const routerAddress =
+          process.env.NEXT_PUBLIC_ESCROW_CONTRACT || "0xef7F4Cf42EfD37600CaA046f017127Ff6A09905f";
+
+        const routerAbi = [
+          "function nonces(address owner) external view returns (uint256)",
+          "function getSession(uint256 sessionId) external view returns (address learner, address mentor, uint256 totalAmount, uint256 platformFeeAmount, uint8 status, uint256 createdAt, uint256 milestoneCount)",
+        ];
+        const routerContract = new ethers.Contract(routerAddress, routerAbi, provider);
+        const sess = await routerContract.getSession(enrollment.onchainSessionId);
+
+        if (sess && Number(sess[4]) < 3) {
+          if (signerAddress.toLowerCase() !== sess[0]?.toLowerCase()) {
+            throw new Error(
+              `Please switch MetaMask to the Learner wallet (${sess[0].slice(0, 6)}...${sess[0].slice(-4)}) to release escrow.`
             );
-
-            if (isAuthorized && sess && Number(sess[4]) < 3) {
-              const tx = await routerContract.releaseEscrow(enrollment.onchainSessionId, { gasLimit: 350000 });
-              const receipt = await tx.wait(1);
-              clientTxHash = receipt.hash;
-            }
           }
-        } catch (onChainErr) {
-          console.warn("[On-Chain Client Release Notice]: Handled via sponsored settlement -", onChainErr.message);
+
+          const nonce = await routerContract.nonces(signerAddress);
+          deadline = Math.floor(Date.now() / 1000) + 3600; // Valid for 1 hour
+
+          const domain = {
+            name: "TrustLessonEscrow",
+            version: "1",
+            chainId: Number(network.chainId),
+            verifyingContract: routerAddress,
+          };
+          const types = {
+            ReleaseEscrow: [
+              { name: "sessionId", type: "uint256" },
+              { name: "learner", type: "address" },
+              { name: "nonce", type: "uint256" },
+              { name: "deadline", type: "uint256" },
+            ],
+          };
+          const value = {
+            sessionId: BigInt(enrollment.onchainSessionId),
+            learner: signerAddress,
+            nonce: BigInt(nonce),
+            deadline: BigInt(deadline),
+          };
+
+          // Single gasless EIP-712 signature popup (no gas transaction needed from learner)
+          signature = await signer.signTypedData(domain, types, value);
         }
       }
 
       const res = await apiFetch(`/enrollments/${enrollmentId}/complete-and-release`, {
         method: "POST",
-        body: JSON.stringify({ txHash: clientTxHash }),
+        body: JSON.stringify({ txHash: clientTxHash, signature, deadline }),
       });
       if (res?.certificate) {
         setCertificateData(res.certificate);
@@ -424,7 +452,7 @@ export default function ClassroomDetailPage() {
       setTimeout(() => setShowFeedbackModal(true), 800);
       await reloadClassroom();
     } catch (err) {
-      alert("Failed to release escrow: " + err.message);
+      alert("Failed to release escrow: " + (err?.shortMessage || err?.message || "Signature rejected"));
     } finally {
       setCompletingEscrow(false);
     }

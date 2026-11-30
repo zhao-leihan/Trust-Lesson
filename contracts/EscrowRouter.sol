@@ -5,6 +5,8 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import "./interfaces/ICredentialIssuer.sol";
 import "./interfaces/IMentorStaking.sol";
 import "./interfaces/IEscrowRouter.sol";
@@ -22,12 +24,19 @@ import "./interfaces/IEscrowRouter.sol";
  * - Supports DisputeCouncil as resolution caller (replaces single arbiter)
  * - Implements IEscrowRouter interface for DisputeCouncil callback
  */
-contract EscrowRouter is ReentrancyGuard, Ownable, IEscrowRouter {
+contract EscrowRouter is ReentrancyGuard, Ownable, EIP712, IEscrowRouter {
     using SafeERC20 for IERC20;
     // ─── Constants ───────────────────────────────────────────────────
     uint256 public constant PLATFORM_FEE_BPS = 1000; // 10%
     uint256 public constant DISPUTE_TIMEOUT  = 48 hours;
     uint256 public constant BPS_DENOMINATOR  = 10_000;
+
+    bytes32 public constant RELEASE_ESCROW_TYPEHASH = keccak256(
+        "ReleaseEscrow(uint256 sessionId,address learner,uint256 nonce,uint256 deadline)"
+    );
+    bytes32 public constant CONFIRM_MILESTONE_TYPEHASH = keccak256(
+        "ConfirmMilestone(uint256 sessionId,uint256 milestoneIndex,address learner,uint256 nonce,uint256 deadline)"
+    );
 
     // ─── Token ───────────────────────────────────────────────────────
     IERC20 public immutable usdc;
@@ -54,6 +63,7 @@ contract EscrowRouter is ReentrancyGuard, Ownable, IEscrowRouter {
     // ─── Storage ─────────────────────────────────────────────────────
     uint256 public nextSessionId;
     mapping(uint256 => Session) public sessions;
+    mapping(address => uint256) public nonces;
 
     // Phase 1: single arbiter (kept for backward compat)
     address public arbiter;
@@ -91,9 +101,11 @@ contract EscrowRouter is ReentrancyGuard, Ownable, IEscrowRouter {
     error InvalidReleasePercent();
     error CannotMentorSelf();
     error ZeroAddress();
+    error SignatureExpired();
+    error InvalidSignature();
 
     // ─── Constructor ─────────────────────────────────────────────────
-    constructor(address _usdc, address _arbiter) Ownable(msg.sender) {
+    constructor(address _usdc, address _arbiter) Ownable(msg.sender) EIP712("TrustLessonEscrow", "1") {
         if (_usdc == address(0) || _arbiter == address(0)) revert ZeroAddress();
         usdc = IERC20(_usdc);
         arbiter = _arbiter;
@@ -222,6 +234,32 @@ contract EscrowRouter is ReentrancyGuard, Ownable, IEscrowRouter {
         onlyLearner(sessionId)
         nonReentrant
     {
+        _confirmMilestone(sessionId, milestoneIndex);
+    }
+
+    /**
+     * @notice Gasless EIP-712 meta-transaction: relayer executes confirmMilestone using learner's signature.
+     */
+    function confirmMilestoneWithSig(
+        uint256 sessionId,
+        uint256 milestoneIndex,
+        uint256 deadline,
+        bytes calldata signature
+    ) external nonReentrant {
+        if (block.timestamp > deadline) revert SignatureExpired();
+        Session storage s = sessions[sessionId];
+        uint256 currentNonce = nonces[s.learner];
+        bytes32 structHash = keccak256(
+            abi.encode(CONFIRM_MILESTONE_TYPEHASH, sessionId, milestoneIndex, s.learner, currentNonce, deadline)
+        );
+        address signer = ECDSA.recover(_hashTypedDataV4(structHash), signature);
+        if (signer == address(0) || signer != s.learner) revert InvalidSignature();
+        nonces[s.learner] = currentNonce + 1;
+
+        _confirmMilestone(sessionId, milestoneIndex);
+    }
+
+    function _confirmMilestone(uint256 sessionId, uint256 milestoneIndex) internal {
         Session storage s = sessions[sessionId];
 
         if (s.status == Status.FUNDED) {
@@ -271,6 +309,32 @@ contract EscrowRouter is ReentrancyGuard, Ownable, IEscrowRouter {
         onlyLearner(sessionId)
         nonReentrant
     {
+        _releaseEscrow(sessionId);
+    }
+
+    /**
+     * @notice Gasless EIP-712 meta-transaction: relayer executes releaseEscrow using learner's signature.
+     * Learner signs once off-chain (zero gas), platform sponsor submits tx on-chain.
+     */
+    function releaseEscrowWithSig(
+        uint256 sessionId,
+        uint256 deadline,
+        bytes calldata signature
+    ) external nonReentrant {
+        if (block.timestamp > deadline) revert SignatureExpired();
+        Session storage s = sessions[sessionId];
+        uint256 currentNonce = nonces[s.learner];
+        bytes32 structHash = keccak256(
+            abi.encode(RELEASE_ESCROW_TYPEHASH, sessionId, s.learner, currentNonce, deadline)
+        );
+        address signer = ECDSA.recover(_hashTypedDataV4(structHash), signature);
+        if (signer == address(0) || signer != s.learner) revert InvalidSignature();
+        nonces[s.learner] = currentNonce + 1;
+
+        _releaseEscrow(sessionId);
+    }
+
+    function _releaseEscrow(uint256 sessionId) internal {
         Session storage s = sessions[sessionId];
 
         if (s.status == Status.FUNDED) {

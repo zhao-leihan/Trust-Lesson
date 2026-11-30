@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -8,16 +8,39 @@ import Footer from "../../src/components/Footer";
 import {
   Search,
   LayoutGrid,
-  User,
   BookOpen,
   Briefcase,
   Code,
   PenTool,
   TrendingUp,
   Megaphone,
-  MoreHorizontal,
+  DollarSign,
+  Globe,
+  Tag,
   RefreshCw,
 } from "lucide-react";
+
+function getCategoryIcon(cat) {
+  const c = String(cat || "").toLowerCase();
+  if (c.includes("financ") || c.includes("crypto") || c.includes("defi") || c.includes("trading")) return DollarSign;
+  if (c.includes("code") || c.includes("coding") || c.includes("program") || c.includes("web3") || c.includes("solidity") || c.includes("dev")) return Code;
+  if (c.includes("design") || c.includes("ui") || c.includes("ux") || c.includes("art")) return PenTool;
+  if (c.includes("business") || c.includes("career") || c.includes("consult")) return Briefcase;
+  if (c.includes("market") || c.includes("growth")) return Megaphone;
+  if (c.includes("lang") || c.includes("english") || c.includes("speak")) return Globe;
+  if (c.includes("mentor") || c.includes("tutor") || c.includes("learn")) return BookOpen;
+  if (c.includes("invest") || c.includes("data") || c.includes("ai")) return TrendingUp;
+  return Tag;
+}
+
+function formatCategoryLabel(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  return trimmed
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
 
 export default function ExplorePage() {
   const [offerings, setOfferings] = useState([]);
@@ -83,7 +106,7 @@ export default function ExplorePage() {
     if (filterType === "mentors" && item.offeringType !== "mentor") return false;
     if (filterType === "courses" && item.offeringType !== "course") return false;
 
-    // Category filter
+    // Category filter (matches dynamic categories from database)
     let matchCategory = true;
     if (activeCategory !== "All") {
       const catLower = activeCategory.toLowerCase();
@@ -91,21 +114,11 @@ export default function ExplorePage() {
       const itemSkill = (item.skill || item.title || "").toLowerCase();
       const itemDomain = (item.domain || "").toLowerCase();
 
-      if (catLower === "mentors") {
-        matchCategory = item.offeringType === "mentor";
-      } else if (catLower === "tutors" || catLower === "consultants") {
-        matchCategory = item.offeringType === "mentor" || itemCat.includes(catLower);
-      } else if (catLower === "programming") {
-        matchCategory = itemCat.includes("coding") || itemCat.includes("programming") || itemSkill.includes("solidity") || itemSkill.includes("react") || itemSkill.includes("web3");
-      } else if (catLower === "design") {
-        matchCategory = itemCat.includes("design") || itemSkill.includes("ui") || itemSkill.includes("ux");
-      } else if (catLower === "business") {
-        matchCategory = itemCat.includes("business") || itemCat.includes("career");
-      } else if (catLower === "marketing") {
-        matchCategory = itemCat.includes("marketing") || itemDomain.includes("growth");
-      } else {
-        matchCategory = itemCat === catLower || itemSkill.includes(catLower);
-      }
+      matchCategory =
+        itemCat === catLower ||
+        itemCat.includes(catLower) ||
+        itemDomain.includes(catLower) ||
+        itemSkill.includes(catLower);
     }
 
     // Search query filter
@@ -121,17 +134,27 @@ export default function ExplorePage() {
     return matchCategory && matchSearch;
   });
 
-  const categories = [
-    { id: "All", label: "All", icon: LayoutGrid },
-    { id: "Mentors", label: "Mentors", icon: User },
-    { id: "Tutors", label: "Tutors", icon: BookOpen },
-    { id: "Consultants", label: "Consultants", icon: Briefcase },
-    { id: "Programming", label: "Programming", icon: Code },
-    { id: "Design", label: "Design", icon: PenTool },
-    { id: "Business", label: "Business", icon: TrendingUp },
-    { id: "Marketing", label: "Marketing", icon: Megaphone },
-    { id: "Other", label: "Other", icon: MoreHorizontal },
-  ];
+  // Build dynamic categories directly from mentor offerings & profiles in database
+  const categories = (() => {
+    const seen = new Map();
+    for (const item of offerings) {
+      const rawCat = String(item.category || "").trim();
+      if (!rawCat) continue;
+      const key = rawCat.toLowerCase();
+      if (!seen.has(key)) {
+        const label = formatCategoryLabel(rawCat);
+        seen.set(key, {
+          id: label,
+          label,
+          icon: getCategoryIcon(label),
+        });
+      }
+    }
+    return [
+      { id: "All", label: "All", icon: LayoutGrid },
+      ...Array.from(seen.values()),
+    ];
+  })();
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between">

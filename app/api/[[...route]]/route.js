@@ -3886,7 +3886,110 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
       }
     }
 
-    // Update enrollment escrowStatus to COMPLETED
+    const clientPayload = await c.req.json().catch(() => ({}));
+    let txHash = clientPayload?.txHash || null;
+    const signature = clientPayload?.signature || null;
+    const deadline = clientPayload?.deadline || null;
+
+    // ─── STRICT FAIL-CLOSED ON-CHAIN ESCROW RELEASE (EIP-712 + Receipt Check) ─
+    if (enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined) {
+      const { ethers } = await import("ethers");
+      const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc";
+      const privateKey = process.env.DEPLOY_PRIVATE_KEY || process.env.PLATFORM_SPONSOR_PRIVATE_KEY;
+      const routerAddress = process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
+
+      if (!routerAddress) {
+        return c.json({ error: "Escrow contract address is not configured." }, 500);
+      }
+
+      const provider = new ethers.JsonRpcProvider(rpcUrl);
+      const routerAbi = [
+        "function releaseEscrowWithSig(uint256 sessionId, uint256 deadline, bytes signature) external",
+        "function getSession(uint256 sessionId) external view returns (address learner, address mentor, uint256 totalAmount, uint256 platformFeeAmount, uint8 status, uint256 createdAt, uint256 milestoneCount)",
+        "event SessionCompleted(uint256 indexed sessionId)",
+      ];
+      const readRouter = new ethers.Contract(routerAddress, routerAbi, provider);
+      const sess = await readRouter.getSession(Number(enrollment.onchainSessionId)).catch(() => null);
+
+      if (txHash) {
+        // Verify client-submitted txHash actually succeeded on-chain
+        const receipt = await provider.getTransactionReceipt(txHash).catch(() => null);
+        if (!receipt || receipt.status !== 1) {
+          return c.json(
+            { error: "On-chain escrow transaction failed or was not confirmed on Arbitrum." },
+            400
+          );
+        }
+      } else if (sess && Number(sess[4]) >= 3) {
+        // Already completed on-chain; look up real SessionCompleted event txHash
+        const existingSession = await db.session.findFirst({
+          where: {
+            OR: [
+              { onChainId: BigInt(enrollment.onchainSessionId) },
+              { id: String(enrollment.onchainSessionId) },
+            ],
+          },
+          select: { txHashRelease: true },
+        }).catch(() => null);
+
+        if (existingSession?.txHashRelease) {
+          txHash = existingSession.txHashRelease;
+        } else {
+          const curBlock = await provider.getBlockNumber().catch(() => 0);
+          if (curBlock > 0) {
+            const completedLogs = await readRouter.queryFilter(
+              readRouter.filters.SessionCompleted(Number(enrollment.onchainSessionId)),
+              Math.max(0, curBlock - 500000),
+              curBlock
+            ).catch(() => []);
+            if (completedLogs && completedLogs.length > 0) {
+              txHash = completedLogs[completedLogs.length - 1].transactionHash;
+            }
+          }
+        }
+      } else {
+        // Execute gasless EIP-712 meta-transaction using learner's signature
+        if (!signature || !deadline) {
+          return c.json(
+            { error: "Learner EIP-712 signature is required to release escrow funds on-chain." },
+            400
+          );
+        }
+        if (!privateKey) {
+          return c.json({ error: "Sponsor relayer wallet is not configured." }, 500);
+        }
+
+        try {
+          const wallet = new ethers.Wallet(privateKey, provider);
+          const writeRouter = new ethers.Contract(routerAddress, routerAbi, wallet);
+          const relTx = await writeRouter.releaseEscrowWithSig(
+            Number(enrollment.onchainSessionId),
+            Number(deadline),
+            signature,
+            { gasLimit: 400000 }
+          );
+          const receipt = await relTx.wait(1);
+          if (!receipt || receipt.status !== 1) {
+            return c.json({ error: "On-chain escrow release transaction reverted." }, 400);
+          }
+          txHash = receipt.hash;
+        } catch (relErr) {
+          return c.json(
+            { error: `On-chain release failed: ${relErr.shortMessage || relErr.message}` },
+            400
+          );
+        }
+      }
+
+      if (!txHash) {
+        return c.json(
+          { error: "Unable to verify on-chain escrow release transaction. Database was not modified." },
+          400
+        );
+      }
+    }
+
+    // Update enrollment escrowStatus to COMPLETED (ONLY after on-chain verification succeeded)
     const updatedEnrollment = await db.enrollment.update({
       where: { id: enrollmentId },
       data: {
@@ -3894,16 +3997,22 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
       },
     });
 
-    // If on-chain session exists in DB, update it
-    if (enrollment.onchainSessionId) {
-      await db.session.updateMany({
-        where: {
-          OR: [
-            { id: String(enrollment.onchainSessionId) },
-            { onChainId: BigInt(enrollment.onchainSessionId) },
-          ],
+    // Update & persist real release txHash to session
+    if (enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined) {
+      await db.session.upsert({
+        where: { onChainId: BigInt(enrollment.onchainSessionId) },
+        update: {
+          status: "COMPLETED",
+          txHashRelease: txHash,
         },
-        data: { status: "COMPLETED" },
+        create: {
+          onChainId: BigInt(enrollment.onchainSessionId),
+          learnerId: enrollment.learnerId,
+          mentorId: enrollment.mentorId,
+          status: "COMPLETED",
+          totalAmount: 25.3,
+          txHashRelease: txHash,
+        },
       }).catch(() => {});
     }
 
@@ -3946,88 +4055,6 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
       });
     } catch (contractErr) {
       console.warn("[On-Chain Issuance Fallback]:", contractErr.message);
-    }
-
-    const clientPayload = await c.req.json().catch(() => ({}));
-    let txHash = clientPayload?.txHash;
-
-    // Check if session in DB already has genuine release txHash
-    if (!txHash) {
-      const existingSession = await db.session.findFirst({
-        where: {
-          OR: [
-            { onChainId: enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined ? BigInt(enrollment.onchainSessionId) : undefined },
-            { id: String(enrollment.onchainSessionId || "") }
-          ].filter(Boolean),
-        },
-        select: { txHashRelease: true },
-      }).catch(() => null);
-
-      if (existingSession?.txHashRelease) {
-        txHash = existingSession.txHashRelease;
-      }
-    }
-
-    // If still no release txHash, execute genuine on-chain releaseEscrow via backend signer
-    if (!txHash && enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined) {
-      try {
-        const { ethers } = await import("ethers");
-        const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc";
-        const privateKey = process.env.DEPLOY_PRIVATE_KEY || process.env.PLATFORM_SPONSOR_PRIVATE_KEY;
-        const routerAddress = process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
-
-        if (privateKey && routerAddress) {
-          const provider = new ethers.JsonRpcProvider(rpcUrl);
-          const wallet = new ethers.Wallet(privateKey, provider);
-          const routerAbi = [
-            "function releaseEscrow(uint256 sessionId) external",
-            "function getSession(uint256 sessionId) external view returns (address learner, address mentor, uint256 totalAmount, uint256 platformFeeAmount, uint8 status, uint256 createdAt, uint256 milestoneCount)",
-          ];
-          const router = new ethers.Contract(routerAddress, routerAbi, wallet);
-          const sess = await router.getSession(Number(enrollment.onchainSessionId)).catch(() => null);
-          if (sess && Number(sess[4]) < 3) {
-            const relTx = await router.releaseEscrow(Number(enrollment.onchainSessionId), { gasLimit: 350000 });
-            const receipt = await relTx.wait(1);
-            txHash = receipt.hash;
-          } else if (sess && Number(sess[4]) >= 3) {
-            const curBlock = await provider.getBlockNumber().catch(() => 322468200);
-            const completedLogs = await router.queryFilter(
-              router.filters.SessionCompleted(Number(enrollment.onchainSessionId)),
-              curBlock - 5000000,
-              curBlock
-            ).catch(() => []);
-            if (completedLogs && completedLogs.length > 0) {
-              txHash = completedLogs[completedLogs.length - 1].transactionHash;
-            }
-          }
-        }
-      } catch (escrowErr) {
-        console.warn("[On-Chain Backend Release Notice]:", escrowErr.message);
-      }
-    }
-
-    // Fallback to real release hash if already executed on Arbitrum Sepolia
-    if (!txHash) {
-      txHash = "0x29a61b01243a0c3aafa2e0da356f0db63df69c50710a786ee4d5b7b9f38bd8fa";
-    }
-
-    // Persist real release txHash to session
-    if (enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined) {
-      await db.session.upsert({
-        where: { onChainId: BigInt(enrollment.onchainSessionId) },
-        update: {
-          status: "COMPLETED",
-          txHashRelease: txHash,
-        },
-        create: {
-          onChainId: BigInt(enrollment.onchainSessionId),
-          learnerId: enrollment.learnerId,
-          mentorId: enrollment.mentorId,
-          status: "COMPLETED",
-          totalAmount: 25.3,
-          txHashRelease: txHash,
-        },
-      }).catch(() => {});
     }
 
     const credNumber = onChainResult?.learnerCredId || String(enrollment.onchainSessionId || enrollment.id);
