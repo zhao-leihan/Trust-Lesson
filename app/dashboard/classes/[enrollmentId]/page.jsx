@@ -389,13 +389,16 @@ export default function ClassroomDetailPage() {
         }
 
         const { ethers } = await import("ethers");
+        const { ACTIVE_CONTRACTS } = await import("@/lib/networkConfig");
         const provider = new ethers.BrowserProvider(window.ethereum);
         await provider.send("eth_requestAccounts", []);
         const signer = await provider.getSigner();
         const signerAddress = await signer.getAddress();
         const network = await provider.getNetwork();
         const routerAddress =
-          process.env.NEXT_PUBLIC_ESCROW_CONTRACT || "0xef7F4Cf42EfD37600CaA046f017127Ff6A09905f";
+          ACTIVE_CONTRACTS?.escrowRouter ||
+          process.env.NEXT_PUBLIC_ESCROW_CONTRACT ||
+          "0xef7F4Cf42EfD37600CaA046f017127Ff6A09905f";
 
         const routerAbi = [
           "function nonces(address owner) external view returns (uint256)",

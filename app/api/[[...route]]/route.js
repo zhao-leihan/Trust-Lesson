@@ -3894,9 +3894,10 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
     // ─── STRICT FAIL-CLOSED ON-CHAIN ESCROW RELEASE (EIP-712 + Receipt Check) ─
     if (enrollment.onchainSessionId !== null && enrollment.onchainSessionId !== undefined) {
       const { ethers } = await import("ethers");
+      const { ACTIVE_CONTRACTS } = await import("@/lib/networkConfig");
       const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc";
       const privateKey = process.env.DEPLOY_PRIVATE_KEY || process.env.PLATFORM_SPONSOR_PRIVATE_KEY;
-      const routerAddress = process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
+      const routerAddress = ACTIVE_CONTRACTS?.escrowRouter || process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
 
       if (!routerAddress) {
         return c.json({ error: "Escrow contract address is not configured." }, 500);
