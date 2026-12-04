@@ -83,6 +83,7 @@ export default function Navbar() {
       { to: "/leaderboard", label: "Leaderboard" },
       { to: "/dashboard/availability", label: "Availability" },
       { to: "/dashboard/chat", label: "Chat" },
+      { to: "/dashboard/wallet", label: "Wallet" },
     ];
   } else if (isLearner) {
     navLinks = [
@@ -92,6 +93,7 @@ export default function Navbar() {
       { to: "/dashboard/classes", label: "My Classes" },
       { to: "/dashboard/requests", label: "Requests" },
       { to: "/dashboard/chat", label: "Chat" },
+      { to: "/dashboard/wallet", label: "Wallet" },
     ];
   }
 
