@@ -193,7 +193,7 @@ All core contracts are source-verified on Arbiscan.
 ## Protocol Evolution
 
 <details>
-<summary><strong>View Milestone History (Phase 1&ndash;8)</strong></summary>
+<summary><strong>View Milestone History (Phase 1&ndash;10)</strong></summary>
 
 1. **Phase 1 &mdash; Core Protocol Genesis**:
    - Deployed initial `EscrowRouter.sol`, `ReputationRegistry.sol`, and `MentorStaking.sol`.
@@ -228,10 +228,18 @@ All core contracts are source-verified on Arbiscan.
    - Added PostgreSQL advisory locks (`pg_advisory_xact_lock`) serializing calendar slot reservations per mentor.
    - Enforced smart contract single-release invariants and atomic database transactions (`db.$transaction`).
 8. **Phase 8 &mdash; Account Abstraction, Transak On-Ramp & Interactive Calendar Scheduling**:
-   - Integrated Pimlico ERC-4337 Paymaster for seamless zero-gas transaction execution.
+   - Integrated ERC-4337 Paymaster for seamless zero-gas transaction execution.
    - Embedded custom-tailored Transak fiat on-ramp widget supporting card and Apple Pay payments.
    - Developed interactive visual month calendar engine for mentor availability toggling and learner meeting scheduling.
    - Overhauled mobile navigation with balanced equal-width 5-column student tabs and 4x2 mentor grid.
+9. **Phase 9 &mdash; Gasless EIP-712 Release, Dual DB Routing & Legal Compliance**:
+   - Implemented gasless EIP-712 meta-transaction escrow release with fail-closed on-chain verification.
+   - Separated database routing exclusively via `TESTNET_DATABASE_URL` and `MAINNET_DATABASE_URL`.
+   - Added public Privacy Policy (`/privacy`) and Terms of Service (`/terms`) pages and dynamic Explore categories.
+10. **Phase 10 &mdash; Candide ERC-4337 Smart Wallets, Invisible Soulbound NFTs & Navbar Wallet**:
+   - Migrated completely from MetaMask/browser extensions to Candide ERC-4337 gasless Smart Wallets (`abstractionkit` + Paymaster Policy `4aa333ed63855530`), auto-provisioned on login with flexible mentor payout address selection.
+   - Upgraded completion credentials to non-transferable Soulbound NFTs (`ERC-721` + `ERC-5192`) with a seamless Web2 user experience.
+   - Added private signed dispute decision records, mentor company affiliation on gigs, and moved the compact Smart Escrow Wallet pill directly into the main Navbar.
 
 </details>
 

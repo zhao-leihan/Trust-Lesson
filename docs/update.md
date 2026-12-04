@@ -1,6 +1,6 @@
-# Trust Lesson — Platform Updates & Changelog (Phase 8 & 9)
-**Document Version:** 2.4.0  
-**Last Updated:** October 2026  
+# Trust Lesson — Platform Updates & Changelog (Phase 8–10)
+**Document Version:** 2.5.0  
+**Last Updated:** December 2026  
 **Target Network:** Arbitrum Sepolia (`Chain ID: 421614`) / Arbitrum One (`Chain ID: 42161`)  
 **Core Framework:** Next.js 15 App Router, React 19, Tailwind CSS v4, Prisma ORM, Ethers.js v6, Resend  
 
@@ -95,6 +95,23 @@ Following the Phase 1–7 foundational protocol, credential architecture, and UI
 - **Strict Code Modification Policy**:
   - All features and fixes applied directly to original source files with zero intermediate injector scripts or runtime mocks.
 
+### 3.8 Phase 9 & 10 — Candide ERC-4337, Invisible Soulbound NFTs, Dispute Records & Navbar Wallet
+
+- **Candide ERC-4337 Gasless Smart Wallets (Zero MetaMask)**:
+  - Removed all MetaMask and browser extension (`window.ethereum`) dependencies across login, booking, and payout flows.
+  - Every user automatically receives a deterministic ERC-4337 Smart Wallet upon login/registration powered by `abstractionkit` and Candide Bundler + Paymaster (`sponsorshipPolicyId: 4aa333ed63855530` on Arbitrum Sepolia).
+  - Mentors can choose between their auto-provisioned Smart Wallet or a custom/exchange Arbitrum address when publishing gigs (`app/dashboard/gigs/create/page.jsx`).
+- **Invisible Soulbound NFT Certificates (ERC-721 + ERC-5192)**:
+  - Upgraded `VerifiableCredential.sol` to mint non-transferable Soulbound NFTs (`ERC-721` + `ERC-5192`) upon completion while keeping the UI 100% Web2-friendly without exposing NFT/crypto jargon to learners.
+- **Private Dispute Decision Records (`docs/dispute-architecture.md`)**:
+  - Implemented signed off-chain dispute ruling records (session, release split percentage, juror votes, reasoning, and evidence hash) without altering `EscrowRouter.sol`.
+- **Mentor Company Affiliation**:
+  - Added optional `company` field on Mentor profile settings and Gig Builder, rendered cleanly on `ExploreCard` and Gig Detail pages.
+- **Navbar Smart Escrow Wallet Pill (`src/components/Navbar.jsx`, `src/components/WalletConnectCard.jsx`)**:
+  - Moved the Smart Escrow Wallet bar into the main top Navbar (desktop & mobile) displaying the `0x...` address, live `USDC` balance, `ETH` gas balance, refresh, and copy actions, and removed duplicate wallet cards from `app/dashboard/page.jsx`.
+- **Dual Database Routing, Legal Pages & English-Only Audit**:
+  - Split database routing into `TESTNET_DATABASE_URL` and `MAINNET_DATABASE_URL`, added `/privacy` and `/terms` pages, and verified 100% English UI copy.
+
 ---
 
 ## 4. File Modification Summary
@@ -119,6 +136,6 @@ Following the Phase 1–7 foundational protocol, credential architecture, and UI
 
 ## 5. Verification & Testing Status
 
-- **Build Verification**: `npx next build` verified with 0 errors (`19/19 static pages generated`).
+- **Build Verification**: `npx next build` verified with 0 errors (`21/21` routes compiled).
 - **Secret Scanning**: `gitleaks protect -v --staged` and commit history validated with 0 leaks.
 - **Smart Contract Alignment**: Arbitrum Sepolia escrow vault (`0xF3Ca9731772781e19852E9cE3b1ec7A68Eb3edcA`) tested and confirmed functional for deposit, start, and release.
