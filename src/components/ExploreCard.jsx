@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { Shield, Star, Clock, ArrowRight, CheckCircle2, Layers, Radio } from "lucide-react";
+import { Shield, Star, Clock, ArrowRight, CheckCircle2, Layers, Radio, Building2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { CurrencyBadge, formatPriceCurrency } from "./CurrencyBadge";
@@ -224,9 +224,17 @@ export default function ExploreCard({ item }) {
             </div>
 
             <div className="min-w-0 flex-1">
-              <p className="text-slate-900 text-xs font-bold truncate group-hover/mentor:text-purple-700 transition-colors">
-                {name}
-              </p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-slate-900 text-xs font-bold truncate group-hover/mentor:text-purple-700 transition-colors">
+                  {name}
+                </p>
+                {item.mentorCompany && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.2 rounded-md truncate max-w-[130px]">
+                    <Building2 size={10} className="shrink-0" />
+                    <span className="truncate">{item.mentorCompany}</span>
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5">
                 <span className="flex items-center gap-0.5 font-bold text-slate-700">
                   <Star size={11} className="fill-amber-400 text-amber-400" />

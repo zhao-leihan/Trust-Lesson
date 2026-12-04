@@ -729,6 +729,11 @@ export default function BookingPage() {
                       <span>{isMentor ? item.name : item.mentorName}</span>
                       <ExternalLink size={11} className="text-purple-500" />
                     </Link>
+                    {(item.mentorCompany || item.company) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 font-bold text-[11px]">
+                        at {item.mentorCompany || item.company}
+                      </span>
+                    )}
                     <span>• {item.rating || 4.9} ★ Rating</span>
                   </p>
                 </div>

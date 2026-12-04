@@ -158,6 +158,13 @@ export default function CreateGigPage() {
   // ─── Payout Destination State (Smart Wallet vs External/Exchange) ─────────
   const [payoutType, setPayoutType] = useState("SMART_WALLET");
   const [externalPayoutAddress, setExternalPayoutAddress] = useState("");
+  const [mentorCompany, setMentorCompany] = useState(user?.company || "");
+
+  useEffect(() => {
+    if (user?.company && !mentorCompany) {
+      setMentorCompany(user.company);
+    }
+  }, [user?.company]);
   const activeSmartWallet = user?.smartWalletAddress || user?.walletAddress || walletAddress || "";
   const effectivePayoutAddress =
     payoutType === "EXTERNAL"
@@ -784,6 +791,7 @@ export default function CreateGigPage() {
         duration: effectivePackages[0]?.duration || "1 Live Meeting",
         price: Number(effectivePackages[0]?.price) || 0,
         mentorName: user?.name || "Verified Mentor",
+        mentorCompany: mentorCompany.trim() || null,
         mentorPhoto: user?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
         mentorAddress: effectivePayoutAddress.toLowerCase(),
         payoutType,
@@ -826,6 +834,7 @@ export default function CreateGigPage() {
     description: description || "Detailed milestone description and mentor deliverable overview.",
     coverImage: coverImage,
     mentorName: user?.name || "Verified Mentor",
+    mentorCompany: mentorCompany.trim() || null,
     mentorPhoto: user?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
     packages: packages.slice(0, activeTierCount),
     meetingPlatform: meetingPlatform || "Google Meet",
@@ -1233,6 +1242,20 @@ export default function CreateGigPage() {
                         <option value="Advanced">Advanced / Production</option>
                       </select>
                     </div>
+                  </div>
+
+                  {/* Mentor Company / Organization */}
+                  <div>
+                    <label className="block text-slate-800 font-extrabold text-xs mb-1">
+                      Company / Organization (Displayed on Gig Card)
+                    </label>
+                    <input
+                      type="text"
+                      value={mentorCompany}
+                      onChange={(e) => setMentorCompany(e.target.value)}
+                      placeholder="e.g. Google, Arbitrum Foundation, OpenZeppelin, Independent"
+                      className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-slate-900 text-xs font-semibold focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500 bg-white placeholder:text-slate-400"
+                    />
                   </div>
 
                   {/* Description */}

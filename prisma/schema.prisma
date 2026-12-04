@@ -18,6 +18,7 @@ model User {
   nickname          String?
   email             String?   @unique
   university        String?
+  company           String?
   avatarUrl         String?
   bio               String?
   domain            String?
@@ -83,6 +84,7 @@ model Offering {
   description     String
   coverImage      String
   mentorName      String
+  mentorCompany   String?
   mentorPhoto     String
   mentorAddress   String?
   payoutType      String   @default("SMART_WALLET") // "SMART_WALLET" | "EXTERNAL"

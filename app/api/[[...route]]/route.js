@@ -934,6 +934,7 @@ app.post("/auth/register", async (c) => {
     videoIntroUrl,
     verificationType,
     availability,
+    company,
   } = body;
 
   if (!email || !password || !name) {
@@ -970,6 +971,7 @@ app.post("/auth/register", async (c) => {
         role: assignedRole,
         isJuror,
         university: assignedRole === "LEARNER" ? university || null : null,
+        company: company ? String(company).trim() : null,
         domain: assignedRole === "MENTOR" ? domain || "Software Engineering" : null,
         hourlyRate: assignedRole === "MENTOR" ? Number(hourlyRate) || 35 : (isAdminEmail ? 50 : 0),
         bio: bio || (isAdminEmail ? "Trust Lesson Platform Administrator and Ex-Officio Council Juror." : null),
@@ -2987,6 +2989,14 @@ app.post("/mentor/gigs", async (c) => {
       if (normalized && normalized.length > 0) structuredPackages = normalized;
     } catch {}
 
+    const cleanCompany = body.mentorCompany ? String(body.mentorCompany).trim() : (mentor?.company || null);
+    if (mentor && body.mentorCompany && String(body.mentorCompany).trim() !== mentor.company) {
+      await db.user.update({
+        where: { id: mentor.id },
+        data: { company: String(body.mentorCompany).trim() },
+      }).catch(() => {});
+    }
+
     const newOffering = await db.offering.create({
       data: {
         title,
@@ -3000,6 +3010,7 @@ app.post("/mentor/gigs", async (c) => {
         description,
         coverImage: primaryCover,
         mentorName: mentorName || "Verified Mentor",
+        mentorCompany: cleanCompany,
         mentorPhoto:
           mentorPhoto ||
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
@@ -6519,6 +6530,7 @@ app.get("/mentor/profile", async (c) => {
         email: user.email,
         bio: user.bio,
         domain: user.domain,
+        company: user.company || null,
         avatarUrl: user.avatarUrl,
         linkedin: user.linkedin,
         twitter: user.twitter,
@@ -6548,6 +6560,7 @@ app.post("/mentor/profile", async (c) => {
       nickname,
       bio,
       domain,
+      company,
       avatarUrl,
       linkedin,
       twitter,
@@ -6570,6 +6583,7 @@ app.post("/mentor/profile", async (c) => {
     if (name !== undefined) updates.name = name.trim();
     if (bio !== undefined) updates.bio = bio;
     if (domain !== undefined) updates.domain = domain;
+    if (company !== undefined) updates.company = company ? String(company).trim() : null;
     if (avatarUrl !== undefined) updates.avatarUrl = avatarUrl;
     if (linkedin !== undefined) updates.linkedin = linkedin;
     if (twitter !== undefined) updates.twitter = twitter;
