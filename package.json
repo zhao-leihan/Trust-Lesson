@@ -35,6 +35,7 @@
     "@radix-ui/react-slot": "^1.1.2",
     "@radix-ui/react-tabs": "^1.1.3",
     "@radix-ui/react-tooltip": "^1.1.8",
+    "abstractionkit": "^2.2.0",
     "dotenv": "^16.4.7",
     "framer-motion": "^14.8.0",
     "hono": "^4.7.5",

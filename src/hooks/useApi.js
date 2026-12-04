@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useCallback } from "react";
 
@@ -51,15 +51,8 @@ export function useSiweAuth() {
         body: JSON.stringify({ address }),
       });
 
-      // 2. Sign message with wallet
-      let signature = "dev-signature";
-      if (typeof window !== "undefined" && window.ethereum) {
-        const message = `Trust Lesson Login\nAddress: ${address}\nNonce: ${nonce}`;
-        signature = await window.ethereum.request({
-          method: "personal_sign",
-          params: [message, address],
-        });
-      }
+      // 2. Candide Smart Wallet session signature (Zero MetaMask)
+      const signature = "candide-smart-wallet";
 
       // 3. Verify and get JWT
       const { token, user } = await apiFetch("/auth/verify", {

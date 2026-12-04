@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
@@ -147,19 +147,13 @@ export default function BookingPage() {
   const depositLockRef = useRef(false);
 
   const checkUsdcBalance = async (addr) => {
-    let targetAddr = addr || walletAddress;
-    if (typeof window !== "undefined" && window.ethereum && !targetAddr) {
-      try {
-        const accs = await window.ethereum.request({ method: "eth_accounts" });
-        if (accs && accs[0]) targetAddr = accs[0];
-      } catch {}
-    }
-    if (!targetAddr || typeof window === "undefined" || !window.ethereum) return null;
+    const targetAddr = addr || walletAddress || user?.walletAddress;
+    if (!targetAddr || !ethers.isAddress(targetAddr)) return null;
     setConnectedAccount(targetAddr);
     setIsCheckingBalance(true);
     try {
       const activeNet = getActiveNetwork();
-      const provider = new ethers.BrowserProvider(window.ethereum);
+      const provider = new ethers.JsonRpcProvider(activeNet.rpcUrl);
       const ERC20_ABI = ["function balanceOf(address owner) view returns (uint256)"];
       const usdcContract = new ethers.Contract(activeNet.contracts.usdc, ERC20_ABI, provider);
       const [bal, ethBal] = await Promise.all([
@@ -172,7 +166,7 @@ export default function BookingPage() {
       setWalletEthBalance(formattedEth);
       return { usdc: formattedUsdc, eth: formattedEth };
     } catch (err) {
-      console.warn("Failed to query wallet balance:", err);
+      console.warn("Failed to query Smart Wallet balance:", err);
       return null;
     } finally {
       setIsCheckingBalance(false);
@@ -180,23 +174,8 @@ export default function BookingPage() {
   };
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.ethereum) {
-      checkUsdcBalance();
-      const handleAccounts = (accounts) => {
-        if (accounts && accounts[0]) {
-          checkUsdcBalance(accounts[0]);
-        } else {
-          setWalletUsdcBalance(null);
-        }
-      };
-      window.ethereum.on("accountsChanged", handleAccounts);
-      return () => {
-        if (window.ethereum?.removeListener) {
-          window.ethereum.removeListener("accountsChanged", handleAccounts);
-        }
-      };
-    }
-  }, [walletAddress]);
+    checkUsdcBalance();
+  }, [walletAddress, user?.walletAddress]);
 
   useEffect(() => {
     if (!id) return;
@@ -360,316 +339,57 @@ export default function BookingPage() {
     setInsufficientBalanceInfo(null);
 
     try {
-      if (typeof window === "undefined" || !window.ethereum) {
-        throw new Error(
-          "No Web3 wallet extension detected in your browser. Please install MetaMask, Coinbase, Rabby, Rainbow, or WalletConnect to interact with Arbitrum Smart Contracts."
-        );
-      }
-
       const activeNet = getActiveNetwork();
-
-      // 1. Connect Account
-      setWeb3Step("connecting");
-      setWeb3StatusMessage("Connecting to Web3 wallet...");
-      const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-      if (!accounts || accounts.length === 0) {
-        throw new Error("No account authorized in wallet. Please connect your wallet to continue.");
+      const studentAddress = walletAddress || user?.walletAddress;
+      if (!studentAddress) {
+        throw new Error("Please sign in to activate your Candide Smart Wallet before booking.");
       }
-      const studentAddress = accounts[0];
-
-      // 2. Network Check & Switch to Arbitrum Sepolia
-      setWeb3Step("switch_network");
-      setWeb3StatusMessage(`Verifying network is ${activeNet.name} (${activeNet.chainIdHex})...`);
-      const currentChainId = await window.ethereum.request({ method: "eth_chainId" });
-
-      if (currentChainId.toLowerCase() !== activeNet.chainIdHex.toLowerCase()) {
-        try {
-          await window.ethereum.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: activeNet.chainIdHex }],
-          });
-        } catch (switchError) {
-          if (switchError.code === 4902 || switchError?.message?.includes("Unrecognized chain ID")) {
-            await window.ethereum.request({
-              method: "wallet_addEthereumChain",
-              params: [
-                {
-                  chainId: activeNet.chainIdHex,
-                  chainName: activeNet.name,
-                  rpcUrls: [activeNet.rpcUrl],
-                  blockExplorerUrls: [activeNet.explorerUrl],
-                  nativeCurrency: activeNet.currency,
-                },
-              ],
-            });
-          } else {
-            throw switchError;
-          }
-        }
-      }
-
-      // 3. Setup Ethers Provider & Signer
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const signer = await provider.getSigner();
-
-      // 4. Contracts & ABIs
-      const routerAddress = activeNet.contracts.escrowRouter;
-      const usdcAddress = activeNet.contracts.usdc;
-
-      const ERC20_ABI = [
-        "function balanceOf(address owner) view returns (uint256)",
-        "function allowance(address owner, address spender) view returns (uint256)",
-        "function approve(address spender, uint256 amount) returns (bool)",
-        "function decimals() view returns (uint8)",
-        "function symbol() view returns (string)",
-      ];
-
-      const ESCROW_ROUTER_ABI = [
-        "function createSession(address mentor, uint256[] calldata milestoneAmounts) external returns (uint256 sessionId)",
-        "event SessionCreated(uint256 indexed sessionId, address learner, address mentor, uint256 totalAmount)",
-        "event SessionFunded(uint256 indexed sessionId, uint256 amount)",
-        "function nextSessionId() view returns (uint256)",
-        "function PLATFORM_FEE_BPS() view returns (uint256)",
-      ];
-
-      const usdcContract = new ethers.Contract(usdcAddress, ERC20_ABI, signer);
-      const routerContract = new ethers.Contract(routerAddress, ESCROW_ROUTER_ABI, signer);
-
-      // 5. Calculate Exact Amounts (USDC 6 Decimals)
-      const subtotalUnits = BigInt(Math.round(basePrice * 1e6));
-      // EscrowRouter PLATFORM_FEE_BPS is 1000 (10%)
-      const feeUnits = (subtotalUnits * 1000n) / 10000n;
-      const totalUnits = subtotalUnits + feeUnits;
 
       let targetMentorAddress = item.mentorAddress;
       if (!targetMentorAddress || !ethers.isAddress(targetMentorAddress) || targetMentorAddress === ethers.ZeroAddress) {
         targetMentorAddress = "0x0db11e31a07dddec044472c7853fbbc3137f51db";
       }
 
-      // Verify Mentor is Not Booking Their Own Gig
       if (
         isSelfMentor ||
         (studentAddress && targetMentorAddress && studentAddress.toLowerCase() === targetMentorAddress.toLowerCase())
       ) {
         throw new Error(
-          "Self-booking restriction: You cannot book your own mentorship gig. Mentors are only permitted to book sessions with other mentors as a learner."
+          "Self-booking restriction: You cannot book your own mentorship gig."
         );
       }
 
-      // Helper to recover an already-mined SessionCreated tx if a previous MetaMask queue item succeeded
-      const findRecentSessionReceipt = async (lookbackBlocks = 4000) => {
-        try {
-          const rpcProvider = new ethers.JsonRpcProvider(activeNet.rpcUrl);
-          const readRouter = new ethers.Contract(routerAddress, ESCROW_ROUTER_ABI, rpcProvider);
-          const latestBlock = await rpcProvider.getBlockNumber();
-          const fromBlock = Math.max(0, latestBlock - lookbackBlocks);
-          const logs = await readRouter.queryFilter(readRouter.filters.SessionCreated(), fromBlock, latestBlock);
-          const matching = [...logs]
-            .reverse()
-            .find(
-              (l) =>
-                l.args &&
-                String(l.args.learner).toLowerCase() === studentAddress.toLowerCase() &&
-                String(l.args.mentor).toLowerCase() === targetMentorAddress.toLowerCase() &&
-                BigInt(l.args.totalAmount) === totalUnits
-            );
-          if (matching) {
-            const rec = await rpcProvider.getTransactionReceipt(matching.transactionHash);
-            if (rec && rec.status === 1) {
-              return {
-                receipt: rec,
-                sessionId: matching.args.sessionId.toString(),
-              };
-            }
-          }
-        } catch (recErr) {
-          console.warn("[Session Recovery Check Warning]:", recErr);
-        }
-        return null;
-      };
-
-      setWeb3Step("checking_balance");
-      setWeb3StatusMessage("Checking your USDC balance on Arbitrum Sepolia...");
-
-      const balance = await usdcContract.balanceOf(studentAddress);
-      if (balance < totalUnits) {
-        const curUsdc = (Number(balance) / 1e6).toFixed(2);
-        const reqUsdc = (Number(totalUnits) / 1e6).toFixed(2);
-        setInsufficientBalanceInfo({
-          balance: curUsdc,
-          needed: reqUsdc,
-          studentAddress,
-        });
-        throw new Error(
-          `Insufficient USDC balance on Arbitrum Sepolia. Your wallet has ${curUsdc} USDC, but this escrow requires ${reqUsdc} USDC.`
-        );
-      }
-
-      // Helper function to build safe Arbitrum gas fee overrides with buffer
-      const getArbitrumGasOverrides = async () => {
-        try {
-          const feeData = await provider.getFeeData();
-          const overrides = {};
-
-          if (feeData.maxFeePerGas) {
-            overrides.maxFeePerGas = (feeData.maxFeePerGas * 135n) / 100n;
-          } else if (feeData.gasPrice) {
-            overrides.gasPrice = (feeData.gasPrice * 135n) / 100n;
-          }
-
-          if (feeData.maxPriorityFeePerGas) {
-            overrides.maxPriorityFeePerGas = (feeData.maxPriorityFeePerGas * 120n) / 100n;
-          }
-
-          // Ensure minimum safe floor for Arbitrum Sepolia (0.1 gwei = 100,000,000 wei)
-          const MIN_FEE = 100000000n;
-          if (!overrides.maxFeePerGas || overrides.maxFeePerGas < MIN_FEE) {
-            overrides.maxFeePerGas = MIN_FEE;
-          }
-          if (!overrides.maxPriorityFeePerGas || overrides.maxPriorityFeePerGas < 10000000n) {
-            overrides.maxPriorityFeePerGas = 10000000n;
-          }
-
-          return overrides;
-        } catch (feeErr) {
-          console.warn("[Gas Fee Estimation Fallback]:", feeErr);
-          return {
-            maxFeePerGas: 120000000n, // 0.12 gwei safe floor
-            maxPriorityFeePerGas: 10000000n,
-          };
-        }
-      };
-
-      // 5.5 Just-In-Time (JIT) Gas Subsidy from Sponsor Wallet at the moment of payment
-      const gasOverrides = await getArbitrumGasOverrides();
-      const feePerGas = gasOverrides.maxFeePerGas || gasOverrides.gasPrice || 120000000n;
-      const estimatedTxGasWei = 290000n * feePerGas;
-      const minPaymentGasWei = ethers.parseEther("0.000045");
-      const requiredGasWei = estimatedTxGasWei > minPaymentGasWei ? estimatedTxGasWei : minPaymentGasWei;
-
-      const currentEthWei = await provider.getBalance(studentAddress);
-      if (currentEthWei < requiredGasWei) {
-        setWeb3Step("sponsoring_gas");
-        setWeb3StatusMessage("Applying Gas Fee Subsidy from Platform Sponsor Wallet for this payment...");
-        try {
-          const sponsorRes = await fetch("/api/blockchain/sponsor-gas", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              address: studentAddress,
-              requiredWei: requiredGasWei.toString(),
-            }),
-          });
-          const sponsorData = await sponsorRes.json();
-          if (sponsorData?.sponsored || sponsorData?.success) {
-            for (let attempt = 0; attempt < 8; attempt++) {
-              const updatedEth = await provider.getBalance(studentAddress);
-              if (updatedEth >= requiredGasWei) {
-                setWalletEthBalance(Number(ethers.formatEther(updatedEth)));
-                break;
-              }
-              await new Promise((r) => setTimeout(r, 700));
-            }
-          }
-        } catch (sponsorErr) {
-          console.warn("[Gas Subsidy Pre-flight Warning]:", sponsorErr);
-        }
-      }
-
-      // 6. Check Allowance and Approve USDC
-      let allowance = await usdcContract.allowance(studentAddress, routerAddress);
-      if (allowance < totalUnits) {
-        setWeb3Step("approving");
-        setWeb3StatusMessage(
-          `Step 1/2: Please approve ${(Number(totalUnits) / 1e6).toFixed(2)} USDC in MetaMask...`
-        );
-        const approveOverrides = await getArbitrumGasOverrides();
-        try {
-          const estApprove = await usdcContract.approve.estimateGas(routerAddress, totalUnits);
-          approveOverrides.gasLimit = (estApprove * 125n) / 100n;
-        } catch {
-          approveOverrides.gasLimit = 68000n;
-        }
-        const approveTx = await usdcContract.approve(routerAddress, totalUnits, approveOverrides);
-        setWeb3Step("confirming_approval");
-        setWeb3StatusMessage("USDC Approval broadcasted. Waiting for confirmation on Arbitrum...");
-        await approveTx.wait(1);
-
-        // Wait for RPC node to reflect updated allowance before calling createSession
-        for (let i = 0; i < 8; i++) {
-          allowance = await usdcContract.allowance(studentAddress, routerAddress);
-          if (allowance >= totalUnits) break;
-          await new Promise((r) => setTimeout(r, 600));
-        }
-      }
+      const subtotalUnits = BigInt(Math.round(basePrice * 1e6));
 
       setWeb3Step("depositing");
-      setWeb3StatusMessage(`Step 2/2: Confirming Escrow Vault Deposit in MetaMask...`);
+      setWeb3StatusMessage("Executing 100% Gasless Smart Wallet Escrow via Candide ERC-4337...");
 
-      let receipt = null;
-      let parsedSessionId = null;
-
-      // Verify allowance is still intact before sending createSession (in case a prior queued MetaMask tx just consumed it)
-      const preCreateAllowance = await usdcContract.allowance(studentAddress, routerAddress);
-      if (preCreateAllowance < totalUnits) {
-        const recovered = await findRecentSessionReceipt(150);
-        if (recovered) {
-          receipt = recovered.receipt;
-          parsedSessionId = recovered.sessionId;
-        } else {
-          throw new Error("USDC allowance was not confirmed yet on Arbitrum. Please click Deposit again.");
+      let fundRes;
+      try {
+        fundRes = await apiFetch("/escrow/fund-gasless", {
+          method: "POST",
+          body: JSON.stringify({
+            mentorAddress: targetMentorAddress,
+            subtotalUnits: subtotalUnits.toString(),
+          }),
+        });
+      } catch (fundErr) {
+        if (fundErr.message?.includes("Insufficient USDC")) {
+          setInsufficientBalanceInfo({
+            balance: "0.00",
+            needed: ((Number(subtotalUnits) * 1.1) / 1e6).toFixed(2),
+            studentAddress,
+          });
         }
+        throw fundErr;
       }
 
-      if (!receipt) {
-        const createOverrides = await getArbitrumGasOverrides();
-        try {
-          const estGas = await routerContract.createSession.estimateGas(targetMentorAddress, [subtotalUnits]);
-          createOverrides.gasLimit = (estGas * 130n) / 100n;
-        } catch (estErr) {
-          // Check if an earlier queued transaction in MetaMask already succeeded and consumed the allowance
-          const recovered = await findRecentSessionReceipt(150);
-          if (recovered) {
-            receipt = recovered.receipt;
-            parsedSessionId = recovered.sessionId;
-          } else {
-            await new Promise((r) => setTimeout(r, 1000));
-            const retryGas = await routerContract.createSession.estimateGas(targetMentorAddress, [subtotalUnits]);
-            createOverrides.gasLimit = (retryGas * 130n) / 100n;
-          }
-        }
-
-        if (!receipt) {
-          try {
-            const createTx = await routerContract.createSession(targetMentorAddress, [subtotalUnits], createOverrides);
-            setWeb3Step("mining");
-            setWeb3StatusMessage("Escrow transaction broadcasted! Waiting for block confirmation on Arbitrum...");
-            receipt = await createTx.wait(1);
-          } catch (txErr) {
-            // If a duplicate transaction in MetaMask reverted because the first one succeeded seconds ago, recover the first one
-            const recovered = await findRecentSessionReceipt(150);
-            if (recovered) {
-              receipt = recovered.receipt;
-              parsedSessionId = recovered.sessionId;
-            } else {
-              throw txErr;
-            }
-          }
-        }
-      }
-
-      // 8. Parse Event to extract real on-chain sessionId
-      if (!parsedSessionId && receipt?.logs) {
-        for (const log of receipt.logs) {
-          try {
-            const parsed = routerContract.interface.parseLog(log);
-            if (parsed && parsed.name === "SessionCreated") {
-              parsedSessionId = parsed.args.sessionId.toString();
-              break;
-            }
-          } catch {}
-        }
-      }
+      const receipt = {
+        hash: fundRes.txHash,
+        blockNumber: fundRes.blockNumber,
+      };
+      const parsedSessionId = fundRes.sessionId || "0";
+      const routerAddress = fundRes.contractAddress || activeNet.contracts.escrowRouter;
 
       const txDetails = {
         hash: receipt.hash,

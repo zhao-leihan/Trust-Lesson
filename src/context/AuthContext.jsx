@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { createContext, useContext, useState, useEffect, useRef } from "react";
 import {
@@ -182,6 +182,10 @@ export function AuthProvider({ children }) {
                 setUser((prev) => {
                   const merged = { ...(prev || {}), ...meRes.user };
                   localStorage.setItem("trust_lesson_user", JSON.stringify(merged));
+                  if (merged.walletAddress) {
+                    setWalletAddress(merged.walletAddress.toLowerCase());
+                    localStorage.setItem("trust_lesson_wallet", merged.walletAddress.toLowerCase());
+                  }
                   return merged;
                 });
               }
@@ -242,6 +246,10 @@ export function AuthProvider({ children }) {
                     mentorLevel: profileData.user.mentorLevel || prev.mentorLevel,
                   };
                   localStorage.setItem("trust_lesson_user", JSON.stringify(merged));
+                  if (merged.walletAddress) {
+                    setWalletAddress(merged.walletAddress.toLowerCase());
+                    localStorage.setItem("trust_lesson_wallet", merged.walletAddress.toLowerCase());
+                  }
                   return merged;
                 });
               }
@@ -257,311 +265,27 @@ export function AuthProvider({ children }) {
     initDb();
   }, [user?.email, mounted]);
 
-  // ─── EIP-6963: Multi-Injected Provider Discovery (MetaMask vs Coinbase) ──
-  const eip6963ProvidersRef = useRef(new Map());
-
+  // ─── Candide ERC-4337 Smart Wallet Synchronization (Zero MetaMask) ─────────
   useEffect(() => {
     if (typeof window === "undefined") return;
-
-    const onAnnounceProvider = (event) => {
-      const { info, provider } = event.detail || {};
-      if (info && provider) {
-        eip6963ProvidersRef.current.set(info.rdns || info.name || info.uuid, { info, provider });
-      }
-    };
-
-    window.addEventListener("eip6963:announceProvider", onAnnounceProvider);
-    window.dispatchEvent(new Event("eip6963:requestProvider"));
-
-    // Check if wallet is still authorized in provider or was disconnected
-    const syncActiveAccount = async () => {
-      try {
-        const provider = window.ethereum || window.coinbaseWalletExtension || window.rabby;
-        if (provider?.request) {
-          const accounts = await provider.request({ method: "eth_accounts" });
-          if (!accounts || accounts.length === 0) {
-            setWalletAddress(null);
-            localStorage.removeItem("trust_lesson_wallet");
-          } else {
-            const current = accounts[0].toLowerCase();
-            setWalletAddress(current);
-            localStorage.setItem("trust_lesson_wallet", current);
-          }
-        }
-      } catch (err) {
-        console.warn("[AuthContext] eth_accounts check:", err);
-      }
-    };
-
-    syncActiveAccount();
-    window.addEventListener("focus", syncActiveAccount);
-
-    // Listen to accountsChanged across all detected Web3 providers
-    const handleAccountsChanged = (accounts) => {
-      if (!accounts || accounts.length === 0) {
-        setWalletAddress(null);
-        localStorage.removeItem("trust_lesson_wallet");
-        localStorage.removeItem("tl_jwt");
-        setUser((prev) => (prev ? { ...prev, walletAddress: null } : prev));
-      } else {
-        const next = accounts[0].toLowerCase();
-        setWalletAddress(next);
-        localStorage.setItem("trust_lesson_wallet", next);
-        setUser((prev) => (prev ? { ...prev, walletAddress: next } : prev));
-      }
-    };
-
-    const providers = [];
-    if (window.ethereum?.providers?.length) {
-      providers.push(...window.ethereum.providers);
-    } else if (window.ethereum) {
-      providers.push(window.ethereum);
+    if (user?.walletAddress) {
+      const smartAddr = user.walletAddress.toLowerCase();
+      setWalletAddress(smartAddr);
+      localStorage.setItem("trust_lesson_wallet", smartAddr);
     }
-    if (window.coinbaseWalletExtension) providers.push(window.coinbaseWalletExtension);
-    if (window.rabby) providers.push(window.rabby);
+  }, [user?.walletAddress]);
 
-    providers.forEach((p) => {
-      if (p.on) {
-        p.on("accountsChanged", handleAccountsChanged);
-      }
-    });
+  const getWalletProvider = () => null;
 
-    return () => {
-      window.removeEventListener("eip6963:announceProvider", onAnnounceProvider);
-      window.removeEventListener("focus", syncActiveAccount);
-      providers.forEach((p) => {
-        if (p.removeListener) {
-          p.removeListener("accountsChanged", handleAccountsChanged);
-        }
-      });
-    };
-  }, []);
-
-  const getWalletProvider = (walletType = "any") => {
-    if (typeof window === "undefined") return null;
-
-    const announced = Array.from(eip6963ProvidersRef.current.values());
-
-    if (walletType === "metamask") {
-      // 1. EIP-6963 Announcement
-      const eipMatch = announced.find(
-        (p) =>
-          p.info?.rdns === "io.metamask" ||
-          p.info?.name?.toLowerCase().includes("metamask")
-      );
-      if (eipMatch?.provider) return eipMatch.provider;
-
-      // 2. window.ethereum.providers array
-      if (window.ethereum?.providers?.length) {
-        const mm = window.ethereum.providers.find(
-          (p) => p.isMetaMask && !p.isPhantom && !p.isCoinbaseWallet && !p.isRabby && !p.isRainbow && !p.isBraveWallet
-        );
-        if (mm) return mm;
-      }
-
-      // 3. ProviderMap
-      if (window.ethereum?.providerMap?.get?.("MetaMask")) {
-        return window.ethereum.providerMap.get("MetaMask");
-      }
-
-      // 4. Standalone window.ethereum ONLY if it's genuinely MetaMask and NOT others
-      if (
-        window.ethereum?.isMetaMask &&
-        !window.ethereum?.isPhantom &&
-        !window.ethereum?.isCoinbaseWallet &&
-        !window.ethereum?.isRabby &&
-        !window.ethereum?.isRainbow
-      ) {
-        return window.ethereum;
-      }
-
-      return null;
+  // ─── Candide ERC-4337 Smart Wallet Activation (Zero MetaMask) ─────────────
+  const connectWallet = async () => {
+    if (user?.walletAddress) {
+      const smartAddr = user.walletAddress.toLowerCase();
+      setWalletAddress(smartAddr);
+      localStorage.setItem("trust_lesson_wallet", smartAddr);
+      return smartAddr;
     }
-
-    if (walletType === "coinbase") {
-      // 1. EIP-6963 Announcement
-      const eipMatch = announced.find(
-        (p) =>
-          p.info?.rdns === "com.coinbase.wallet" ||
-          p.info?.name?.toLowerCase().includes("coinbase")
-      );
-      if (eipMatch?.provider) return eipMatch.provider;
-
-      // 2. Direct Coinbase Wallet extension provider (bypasses evmAsk conflicts)
-      if (window.coinbaseWalletExtension) return window.coinbaseWalletExtension;
-
-      // 3. window.ethereum.providers array
-      if (window.ethereum?.providers?.length) {
-        const cb = window.ethereum.providers.find(
-          (p) => p.isCoinbaseWallet || p.isCoinbaseBrowser
-        );
-        if (cb) return cb;
-      }
-
-      // 4. Standalone window.ethereum if marked as Coinbase
-      if (window.ethereum?.isCoinbaseWallet) return window.ethereum;
-
-      return null;
-    }
-
-    if (walletType === "rabby") {
-      // 1. EIP-6963 Announcement
-      const eipMatch = announced.find(
-        (p) =>
-          p.info?.rdns === "io.rabby" ||
-          p.info?.name?.toLowerCase().includes("rabby")
-      );
-      if (eipMatch?.provider) return eipMatch.provider;
-
-      // 2. window.rabby direct injection
-      if (window.rabby) return window.rabby;
-
-      // 3. window.ethereum.providers array
-      if (window.ethereum?.providers?.length) {
-        const rb = window.ethereum.providers.find((p) => p.isRabby);
-        if (rb) return rb;
-      }
-
-      // 4. Standalone window.ethereum if marked as Rabby
-      if (window.ethereum?.isRabby) return window.ethereum;
-
-      return null;
-    }
-
-    if (walletType === "rainbow") {
-      // 1. EIP-6963 Announcement
-      const eipMatch = announced.find(
-        (p) =>
-          p.info?.rdns === "me.rainbow" ||
-          p.info?.name?.toLowerCase().includes("rainbow")
-      );
-      if (eipMatch?.provider) return eipMatch.provider;
-
-      // 2. window.rainbow direct injection
-      if (window.rainbow) return window.rainbow;
-
-      // 3. window.ethereum.providers array
-      if (window.ethereum?.providers?.length) {
-        const rb = window.ethereum.providers.find((p) => p.isRainbow);
-        if (rb) return rb;
-      }
-
-      // 4. Standalone window.ethereum if marked as Rainbow
-      if (window.ethereum?.isRainbow) return window.ethereum;
-
-      return null;
-    }
-
-    if (walletType === "walletconnect") {
-      // 1. EIP-6963 Announcement
-      const eipMatch = announced.find(
-        (p) =>
-          p.info?.rdns?.toLowerCase().includes("walletconnect") ||
-          p.info?.name?.toLowerCase().includes("walletconnect")
-      );
-      if (eipMatch?.provider) return eipMatch.provider;
-
-      // 2. Dedicated provider or fallback to injected provider
-      if (window.walletConnectProvider) return window.walletConnectProvider;
-
-      // 3. In mobile / injected environments, fallback to window.ethereum if available
-      if (window.ethereum) return window.ethereum;
-
-      return null;
-    }
-
-    // Default "any"
-    if (window.ethereum?.providers?.length) return window.ethereum.providers[0];
-    return window.ethereum || window.coinbaseWalletExtension || window.rabby || window.rainbow || null;
-  };
-
-  // ─── Wallet Connection (MetaMask / Coinbase / Rabby / Rainbow / WalletConnect / SIWE) ───
-  const connectWallet = async (walletType = "any") => {
-    let address = null;
-    const targetProvider = getWalletProvider(walletType);
-
-    if (targetProvider) {
-      try {
-        const accounts = await targetProvider.request({ method: "eth_requestAccounts" });
-        if (accounts && accounts[0]) {
-          address = accounts[0];
-        }
-      } catch (err) {
-        if (err.code === 4001 || err.message?.includes("User rejected")) {
-          throw new Error("Connection request was cancelled in your wallet.");
-        }
-        console.warn(`[${walletType}] Wallet request error:`, err);
-        throw new Error(err.message || `Failed to connect with ${walletType}`);
-      }
-    } else if (walletType !== "any") {
-      const names = {
-        metamask: "MetaMask",
-        coinbase: "Coinbase Wallet",
-        rabby: "Rabby Wallet",
-        rainbow: "Rainbow Wallet",
-        walletconnect: "WalletConnect",
-      };
-      const name = names[walletType] || walletType;
-      throw new Error(
-        `${name} is not detected in your browser. Please install or unlock ${name}, or enter your address manually.`
-      );
-    } else {
-      throw new Error("No Web3 wallet extension detected. Please install a supported Web3 wallet (MetaMask, Coinbase, Rabby, Rainbow, or WalletConnect).");
-    }
-
-    if (!address) {
-      throw new Error("No wallet address returned from provider.");
-    }
-
-    const cleanAddress = address.trim().toLowerCase();
-    setWalletAddress(cleanAddress);
-    localStorage.setItem("trust_lesson_wallet", cleanAddress);
-    setUser((prev) => (prev ? { ...prev, walletAddress: cleanAddress } : prev));
-
-    // Ensure valid JWT token for the connected wallet
-    const existingToken = typeof window !== "undefined" ? localStorage.getItem("tl_jwt") : null;
-    if (USE_API && (!existingToken || !user || user.walletAddress !== cleanAddress)) {
-      try {
-        const { nonce } = await apiFetch("/auth/nonce", {
-          method: "POST",
-          body: JSON.stringify({ address: cleanAddress }),
-        });
-
-        let signature = "dev-signature";
-        if (targetProvider) {
-          try {
-            const message = `Trust Lesson Login\nAddress: ${cleanAddress}\nNonce: ${nonce}`;
-            signature = await targetProvider.request({
-              method: "personal_sign",
-              params: [message, cleanAddress],
-            });
-          } catch {
-            signature = "dev-signature";
-          }
-        }
-
-        const { token, user: apiUser } = await apiFetch("/auth/verify", {
-          method: "POST",
-          body: JSON.stringify({ address: cleanAddress, signature, nonce }),
-        });
-
-        localStorage.setItem("tl_jwt", token);
-
-        if (apiUser) {
-          setUser({
-            name: apiUser.name || cleanAddress.slice(0, 8),
-            email: apiUser.email || `${cleanAddress.slice(2, 10)}@wallet.eth`,
-            role: apiUser.role === "MENTOR" ? "mentor" : "student",
-            avatar: (apiUser.name || cleanAddress)[0].toUpperCase(),
-            walletAddress: cleanAddress,
-          });
-        }
-      } catch (e) {
-        console.warn("[SIWE] Auth failed:", e.message);
-      }
-    }
-
-    return cleanAddress;
+    throw new Error("Please sign in with your account to activate your Candide Smart Wallet.");
   };
 
   const disconnectWallet = () => {

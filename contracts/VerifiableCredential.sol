@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
 import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import "./interfaces/ICredentialIssuer.sol";
@@ -23,8 +24,10 @@ import "./SkillGraph.sol";
  *   ethers.verifyTypedData(domain, types, value, platformSignature)
  * without needing to interact with Trust Lesson directly.
  */
-contract VerifiableCredential is Ownable, EIP712, ICredentialIssuer {
+contract VerifiableCredential is Ownable, ERC721, EIP712, ICredentialIssuer {
     using ECDSA for bytes32;
+
+    bytes4 private constant _INTERFACE_ID_ERC5192 = 0xb45a3c0e;
 
     // ─── Types ───────────────────────────────────────────────────────
 
@@ -78,6 +81,7 @@ contract VerifiableCredential is Ownable, EIP712, ICredentialIssuer {
 
     event AuthorizationSet(address indexed caller, bool authorized);
     event SkillGraphSet(address indexed skillGraph);
+    event Locked(uint256 tokenId); // ERC-5192 Soulbound Lock
 
     // ─── Errors ──────────────────────────────────────────────────────
     error Unauthorized();
@@ -89,6 +93,7 @@ contract VerifiableCredential is Ownable, EIP712, ICredentialIssuer {
 
     constructor(address _skillGraph)
         Ownable(msg.sender)
+        ERC721("Trust Lesson Credential", "TLC")
         EIP712("Trust Lesson Credentials", "1")
     {
         skillGraph = SkillGraph(_skillGraph);
@@ -197,6 +202,8 @@ contract VerifiableCredential is Ownable, EIP712, ICredentialIssuer {
 
         _subjectCredentials[subject].push(credentialId);
 
+        _mint(subject, credentialId);
+        emit Locked(credentialId);
         emit CredentialIssued(credentialId, subject, credType, sessionId, rating, skillNodeId, metadataCid);
     }
 
@@ -273,6 +280,32 @@ contract VerifiableCredential is Ownable, EIP712, ICredentialIssuer {
         string calldata skillTag
     ) external onlyAuthorized returns (uint256 credentialId) {
         (credentialId, ) = this.issueCompositeCredential(mentor, learner, sessionId, rating, skillTag);
+    }
+
+    // ─── ERC-721 + ERC-5192 Soulbound Overrides ──────────────────────
+
+    function locked(uint256 tokenId) external view returns (bool) {
+        _requireOwned(tokenId);
+        return true;
+    }
+
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        _requireOwned(tokenId);
+        string memory cid = credentials[tokenId].metadataCid;
+        if (bytes(cid).length > 0) {
+            return string(abi.encodePacked("ipfs://", cid));
+        }
+        return "";
+    }
+
+    function _update(address to, uint256 tokenId, address auth) internal override returns (address) {
+        address from = _ownerOf(tokenId);
+        if (from != address(0)) revert Soulbound();
+        return super._update(to, tokenId, auth);
+    }
+
+    function supportsInterface(bytes4 interfaceId) public view override(ERC721) returns (bool) {
+        return interfaceId == _INTERFACE_ID_ERC5192 || super.supportsInterface(interfaceId);
     }
 
     // ─── Domain Separator (public, for off-chain signers) ─────────────

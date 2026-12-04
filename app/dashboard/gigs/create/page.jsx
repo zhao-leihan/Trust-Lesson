@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -155,10 +155,22 @@ export default function CreateGigPage() {
   // Wizard Step State (1 to 4)
   const [currentStep, setCurrentStep] = useState(1);
 
-  // ─── Mandatory Payout Wallet Lock State ──────────────────────────────
-  const [isWalletLocked, setIsWalletLocked] = useState(Boolean(user?.walletLocked));
+  // ─── Payout Destination State (Smart Wallet vs External/Exchange) ─────────
+  const [payoutType, setPayoutType] = useState("SMART_WALLET");
+  const [externalPayoutAddress, setExternalPayoutAddress] = useState("");
+  const activeSmartWallet = user?.smartWalletAddress || user?.walletAddress || walletAddress || "";
+  const effectivePayoutAddress =
+    payoutType === "EXTERNAL"
+      ? externalPayoutAddress.trim()
+      : activeSmartWallet;
+  const isPayoutReady =
+    payoutType === "EXTERNAL"
+      ? /^0x[a-fA-F0-9]{40}$/.test(externalPayoutAddress.trim())
+      : Boolean(activeSmartWallet);
+
+  const [isWalletLocked, setIsWalletLocked] = useState(true);
   const [lockedAddress, setLockedAddress] = useState(user?.walletAddress || "");
-  const [checkingWalletLock, setCheckingWalletLock] = useState(true);
+  const [checkingWalletLock, setCheckingWalletLock] = useState(false);
   const [inputAddress, setInputAddress] = useState(user?.walletAddress || walletAddress || "");
   const [isLockingWallet, setIsLockingWallet] = useState(false);
   const [walletLockError, setWalletLockError] = useState("");
@@ -659,8 +671,12 @@ export default function CreateGigPage() {
     setStepErrorMsg("");
 
     if (currentStep === 1) {
-      if (!isWalletLocked || !lockedAddress) {
-        setStepErrorMsg("Payout Wallet Required: You must lock your Arbitrum payout wallet above before proceeding. Escrow contracts need a permanent recipient address for student payments.");
+      if (!isPayoutReady) {
+        setStepErrorMsg(
+          payoutType === "EXTERNAL"
+            ? "Please enter a valid 0x Arbitrum/EVM wallet or exchange deposit address."
+            : "Your Smart Wallet is initializing. Please refresh or select External Wallet."
+        );
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
@@ -717,8 +733,12 @@ export default function CreateGigPage() {
   const handlePublishGig = async () => {
     setStepErrorMsg("");
 
-    if (!isWalletLocked || !lockedAddress) {
-      setStepErrorMsg("Payout Wallet Not Locked: Please lock your Arbitrum payout wallet before publishing this gig. Where should student payments go when milestones are released?");
+    if (!isPayoutReady) {
+      setStepErrorMsg(
+        payoutType === "EXTERNAL"
+          ? "Please enter a valid 0x external or exchange deposit address before publishing."
+          : "Smart Wallet address not ready. Please select External Wallet or re-login."
+      );
       setCurrentStep(1);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -765,7 +785,8 @@ export default function CreateGigPage() {
         price: Number(effectivePackages[0]?.price) || 0,
         mentorName: user?.name || "Verified Mentor",
         mentorPhoto: user?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-        mentorAddress: lockedAddress || user?.walletAddress || walletAddress,
+        mentorAddress: effectivePayoutAddress.toLowerCase(),
+        payoutType,
         mentorId: user?.id || null,
         email: user?.email || null,
       };
@@ -914,151 +935,99 @@ export default function CreateGigPage() {
                 </div>
               </div>
 
-              {/* ── MANDATORY ESCROW PAYOUT WALLET LOCK CARD ── */}
-              {isWalletLocked ? (
-                <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-emerald-50 via-white to-emerald-50/50 border-2 border-emerald-300 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fadeIn">
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200 shadow-2xs">
-                      <Lock size={18} className="text-emerald-700" />
+              {/* ── PAYOUT WALLET DESTINATION SELECTOR (Smart Wallet vs External/Exchange) ── */}
+              <div className="p-5 sm:p-6 rounded-3xl bg-white border-2 border-purple-200/80 shadow-xs space-y-4">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0 border border-purple-200">
+                      <Wallet size={18} />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-black text-slate-950 text-sm">
-                          Escrow Payout Destination Locked
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider border border-emerald-200 flex items-center gap-1">
-                          <CheckCircle2 size={11} />
-                          Verified Recipient
-                        </span>
-                      </div>
-                      <p className="text-slate-600 text-xs mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <span>Student milestone payments will disburse non-custodially to:</span>
-                        <code className="bg-emerald-100/70 text-emerald-900 px-2 py-0.5 rounded-md font-mono text-[11px] font-bold border border-emerald-200">
-                          {lockedAddress}
-                        </code>
+                      <h3 className="font-black text-slate-950 text-sm sm:text-base">
+                        Escrow Payout Destination
+                      </h3>
+                      <p className="text-slate-500 text-xs">
+                        Choose where student USDC milestone payouts will be sent upon completion.
                       </p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-emerald-800 border border-emerald-200 text-xs font-bold shadow-2xs shrink-0 self-start sm:self-auto">
-                    <ArbitrumIcon size={14} />
-                    <span>Arbitrum One Active</span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                    <ArbitrumIcon size={13} />
+                    <span>Gasless ERC-4337 Ready</span>
                   </span>
                 </div>
-              ) : (
-                <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-amber-50 via-white to-orange-50/40 border-2 border-amber-300 shadow-xs space-y-4 animate-fadeIn">
-                  <div className="flex items-start gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 border border-amber-200 shadow-xs">
-                      <Lock size={22} className="text-amber-800" />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Option 1: Built-in Candide Smart Wallet */}
+                  <button
+                    type="button"
+                    onClick={() => setPayoutType("SMART_WALLET")}
+                    className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      payoutType === "SMART_WALLET"
+                        ? "border-purple-600 bg-purple-50/70 shadow-xs"
+                        : "border-slate-200 hover:border-purple-300 bg-slate-50/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-extrabold text-xs text-slate-950">
+                        Use Smart Wallet (Default)
+                      </span>
+                      {payoutType === "SMART_WALLET" && (
+                        <CheckCircle2 size={15} className="text-purple-600" />
+                      )}
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-black text-slate-950 text-sm sm:text-base">
-                          Mandatory: Lock Your Arbitrum Payout Wallet
-                        </h3>
-                        <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase tracking-wider border border-rose-200">
-                          Required Before Creating Gig
-                        </span>
-                      </div>
-                      <p className="text-slate-600 text-xs mt-1 leading-relaxed">
-                        In Trust Lesson, student gig payments are deposited into an Arbitrum One smart contract escrow. When milestones are approved, funds are automatically released on-chain. <span className="font-bold text-slate-900">You must lock your payout wallet now so the smart contract knows where to send payments when students purchase your gig.</span>
-                      </p>
+                    <p className="text-[11px] text-slate-600 leading-snug mb-2">
+                      Receive payouts directly to your built-in gasless Candide Smart Wallet.
+                    </p>
+                    <code className="block truncate px-2.5 py-1 rounded-lg bg-white border border-purple-200/80 font-mono text-[11px] text-purple-900 font-bold">
+                      {activeSmartWallet || "Initializing Smart Wallet..."}
+                    </code>
+                  </button>
+
+                  {/* Option 2: External / Exchange Wallet */}
+                  <button
+                    type="button"
+                    onClick={() => setPayoutType("EXTERNAL")}
+                    className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      payoutType === "EXTERNAL"
+                        ? "border-purple-600 bg-purple-50/70 shadow-xs"
+                        : "border-slate-200 hover:border-purple-300 bg-slate-50/50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-extrabold text-xs text-slate-950">
+                        External / Exchange Wallet
+                      </span>
+                      {payoutType === "EXTERNAL" && (
+                        <CheckCircle2 size={15} className="text-purple-600" />
+                      )}
                     </div>
-                  </div>
-
-                  {walletLockError && (
-                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
-                      <AlertTriangle size={15} className="shrink-0 text-rose-600" />
-                      <span>{walletLockError}</span>
-                    </div>
-                  )}
-
-                  {walletLockSuccess && (
-                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                      <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-                      <span>Payout wallet successfully locked and synchronized with your mentor profile!</span>
-                    </div>
-                  )}
-
-                  <div className="pt-2 border-t border-amber-200/80 flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex-1 relative">
-                      <input
-                        type="text"
-                        value={inputAddress}
-                        onChange={(e) => setInputAddress(e.target.value)}
-                        placeholder="0x... (Enter Arbitrum One wallet address)"
-                        className="w-full px-4 py-2.5 rounded-xl border border-amber-300 font-mono text-xs text-slate-900 bg-white placeholder:text-slate-400 focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500"
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleConnectAndQuickLock("metamask")}
-                        disabled={isLockingWallet}
-                        className="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-amber-400 hover:bg-amber-50/50 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                        title="Connect with MetaMask"
-                      >
-                        <MetaMaskIcon size={15} />
-                        <span>MetaMask</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleConnectAndQuickLock("coinbase")}
-                        disabled={isLockingWallet}
-                        className="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-amber-400 hover:bg-amber-50/50 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                        title="Connect with Coinbase Wallet"
-                      >
-                        <CoinbaseWalletIcon size={15} />
-                        <span>Coinbase</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleConnectAndQuickLock("rabby")}
-                        disabled={isLockingWallet}
-                        className="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-amber-400 hover:bg-amber-50/50 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                        title="Connect with Rabby Wallet"
-                      >
-                        <RabbyIcon size={15} />
-                        <span>Rabby</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleConnectAndQuickLock("rainbow")}
-                        disabled={isLockingWallet}
-                        className="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-amber-400 hover:bg-amber-50/50 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                        title="Connect with Rainbow Wallet"
-                      >
-                        <RainbowIcon size={15} />
-                        <span>Rainbow</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleConnectAndQuickLock("walletconnect")}
-                        disabled={isLockingWallet}
-                        className="px-2.5 py-2 rounded-xl bg-white border border-slate-300 hover:border-amber-400 hover:bg-amber-50/50 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                        title="Connect with WalletConnect"
-                      >
-                        <WalletConnectIcon size={15} />
-                        <span>WalletConnect</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleLockWallet(inputAddress)}
-                        disabled={isLockingWallet || !inputAddress.trim()}
-                        className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-amber-600/20 active:scale-95"
-                      >
-                        <Lock size={14} />
-                        <span>{isLockingWallet ? "Locking..." : "Lock Payout Wallet"}</span>
-                      </button>
-                    </div>
-                  </div>
+                    <p className="text-[11px] text-slate-600 leading-snug">
+                      Send payouts directly to your personal EVM wallet or CEX deposit address (Arbitrum).
+                    </p>
+                  </button>
                 </div>
-              )}
+
+                {payoutType === "EXTERNAL" && (
+                  <div className="pt-1 space-y-1.5 animate-fadeIn">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      External / Exchange Arbitrum Address (0x...)
+                    </label>
+                    <input
+                      type="text"
+                      value={externalPayoutAddress}
+                      onChange={(e) => setExternalPayoutAddress(e.target.value)}
+                      placeholder="0x... (Paste your personal wallet or exchange Arbitrum deposit address)"
+                      className="w-full px-4 py-2.5 rounded-xl border border-purple-300 font-mono text-xs text-slate-900 bg-white placeholder:text-slate-400 focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500"
+                    />
+                    {externalPayoutAddress.trim() && !/^0x[a-fA-F0-9]{40}$/.test(externalPayoutAddress.trim()) && (
+                      <p className="text-[11px] text-rose-600 font-semibold">
+                        Invalid address format. Must start with 0x followed by 40 hex characters.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Step Error Banner */}
               {stepErrorMsg && (
@@ -2201,17 +2170,17 @@ export default function CreateGigPage() {
 
                       <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block mb-1">
-                          Payout Recipient Wallet
+                          Payout Recipient ({payoutType === "EXTERNAL" ? "External" : "Smart Wallet"})
                         </span>
-                        {isWalletLocked ? (
+                        {isPayoutReady ? (
                           <div className="flex items-center gap-1 font-mono text-xs font-black text-emerald-700 truncate">
-                            <Lock size={12} className="shrink-0" />
-                            <span className="truncate">{lockedAddress?.slice(0, 8)}...{lockedAddress?.slice(-6)}</span>
+                            <CheckCircle2 size={12} className="shrink-0" />
+                            <span className="truncate">{effectivePayoutAddress?.slice(0, 8)}...{effectivePayoutAddress?.slice(-6)}</span>
                           </div>
                         ) : (
                           <span className="text-rose-600 font-extrabold text-xs flex items-center gap-1">
                             <AlertTriangle size={12} />
-                            Not Locked
+                            Address Needed
                           </span>
                         )}
                       </div>
@@ -2310,17 +2279,8 @@ export default function CreateGigPage() {
                       onClick={handlePublishGig}
                       className="!min-h-[44px] !px-7 font-bold text-sm"
                     >
-                      {!isWalletLocked ? (
-                        <>
-                          <Lock size={16} />
-                          <span>Lock Payout Wallet to Publish</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles size={16} />
-                          <span>{isSubmitting ? "Deploying Offering to Arbitrum..." : "Publish Gig to Explore"}</span>
-                        </>
-                      )}
+                      <Sparkles size={16} />
+                      <span>{isSubmitting ? "Deploying Offering to Arbitrum..." : "Publish Gig to Explore"}</span>
                     </PrimaryButton>
                   )}
                 </div>

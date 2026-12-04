@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
@@ -105,32 +105,6 @@ export default function WalletConnectCard({ compact = false }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleAddUsdcToMetaMask = async () => {
-    if (typeof window === "undefined" || !window.ethereum) {
-      alert("MetaMask is not detected in your browser.");
-      return;
-    }
-    const usdcAddr =
-      activeNet?.contracts?.usdc ||
-      process.env.NEXT_PUBLIC_USDC_ADDRESS ||
-      "0x65BfF36b3FD34c58F6543537871D9066CEbA6A44";
-    try {
-      await window.ethereum.request({
-        method: "wallet_watchAsset",
-        params: {
-          type: "ERC20",
-          options: {
-            address: usdcAddr,
-            symbol: "USDC",
-            decimals: 6,
-          },
-        },
-      });
-    } catch (err) {
-      console.warn("User rejected watchAsset request:", err);
-    }
-  };
-
   const shortAddr = walletAddress
     ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`
     : "";
@@ -181,15 +155,15 @@ export default function WalletConnectCard({ compact = false }) {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-extrabold text-sm text-slate-950">Arbitrum Escrow Wallet</h3>
+                <h3 className="font-extrabold text-sm text-slate-950">Smart Escrow Wallet</h3>
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                   {activeNet?.name || "Arbitrum Sepolia"}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 {walletAddress
-                  ? "Connected for non-custodial milestone funding and automated payouts."
-                  : "Connect MetaMask, Coinbase, Rabby, Rainbow, or WalletConnect for on-chain escrow."}
+                  ? "Gasless ERC-4337 Smart Wallet active for milestone funding and payouts."
+                  : "Sign in to automatically activate your gasless Smart Wallet."}
               </p>
             </div>
           </div>
@@ -237,16 +211,6 @@ export default function WalletConnectCard({ compact = false }) {
                   title="Refresh On-Chain Balances"
                 >
                   <RefreshCw size={13} className={isLoading ? "animate-spin text-purple-600" : ""} />
-                </button>
-
-                {/* Import USDC into MetaMask button */}
-                <button
-                  onClick={handleAddUsdcToMetaMask}
-                  className="px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
-                  title="Import USDC token directly into MetaMask extension"
-                >
-                  <Coins size={12} className="text-purple-600" />
-                  <span>Import USDC</span>
                 </button>
 
                 {/* Address Pill */}

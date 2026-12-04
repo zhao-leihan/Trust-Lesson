@@ -520,6 +520,10 @@ app.post("/auth/login", async (c) => {
     resetRateLimit(`ip:${clientIp}`);
     resetRateLimit(`email:${cleanEmail}`);
 
+    // Auto-provision Candide ERC-4337 Smart Wallet if user doesn't have one yet
+    const { ensureUserSmartWallet } = await import("@/lib/smartWallet");
+    user = await ensureUserSmartWallet(db, user);
+
     // Auto-elevate designated admin emails if not already set
     if (isAdminEmail && (user.role !== "ADMIN" || !user.isJuror)) {
       user = await db.user.update({
@@ -738,8 +742,8 @@ app.post("/auth/google", async (c) => {
     });
 
     if (!user) {
-      const randHex = Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
-      const randWallet = `0x${randHex}`;
+      const { generateCandideSmartWallet } = await import("@/lib/smartWallet");
+      const smartWallet = generateCandideSmartWallet();
 
       user = await db.user.create({
         data: {
@@ -751,11 +755,15 @@ app.post("/auth/google", async (c) => {
           isVerified: isAdminEmail,
           mentorLevel: isAdminEmail ? "MASTER" : "RISING",
           stakeAmount: isAdminEmail ? 1000 : 0,
-          walletAddress: randWallet,
-          walletLocked: false,
+          walletAddress: smartWallet.smartWalletAddress,
+          smartWalletAddress: smartWallet.smartWalletAddress,
+          encryptedSignerKey: smartWallet.encryptedSignerKey,
+          walletLocked: true,
         },
       });
     } else {
+      const { ensureUserSmartWallet } = await import("@/lib/smartWallet");
+      user = await ensureUserSmartWallet(db, user);
       const updates = {};
       if (verifiedAvatar && (!user.avatarUrl || user.avatarUrl.includes("student-profile"))) {
         updates.avatarUrl = verifiedAvatar;
@@ -951,6 +959,9 @@ app.post("/auth/register", async (c) => {
     const isJuror = isAdminEmail || Boolean(hasStaked && assignedRole === "MENTOR");
     const verifiedStatus = Boolean(isVerified || hasStaked || assignedRole === "ADMIN");
 
+    const { generateCandideSmartWallet } = await import("@/lib/smartWallet");
+    const smartWallet = generateCandideSmartWallet();
+
     const newUser = await db.user.create({
       data: {
         email: cleanEmail,
@@ -962,7 +973,10 @@ app.post("/auth/register", async (c) => {
         domain: assignedRole === "MENTOR" ? domain || "Software Engineering" : null,
         hourlyRate: assignedRole === "MENTOR" ? Number(hourlyRate) || 35 : (isAdminEmail ? 50 : 0),
         bio: bio || (isAdminEmail ? "Trust Lesson Platform Administrator and Ex-Officio Council Juror." : null),
-        walletAddress: walletAddress || null,
+        walletAddress: smartWallet.smartWalletAddress,
+        smartWalletAddress: smartWallet.smartWalletAddress,
+        encryptedSignerKey: smartWallet.encryptedSignerKey,
+        walletLocked: true,
         linkedin: linkedin || null,
         instagram: instagram || null,
         twitter: twitter || null,
@@ -1526,17 +1540,59 @@ app.get("/disputes", async (c) => {
   }
 });
 
-/** POST /api/disputes/:id/vote — Record juror vote on dispute in database */
-app.post("/disputes/:id/vote", async (c) => {
+/** POST /api/disputes/:id/vote — Record juror vote + signed decision record (private to parties) */
+app.post("/disputes/:id/vote", authMiddleware, async (c) => {
   const disputeId = c.req.param("id");
-  const { releasePercent } = await c.req.json();
+  const jwtUser = c.get("user");
+  const { releasePercent, reason = "", evidenceReviewed = [] } = await c.req.json();
   try {
     const db = await getPrisma();
+    const existing = await db.dispute.findUnique({
+      where: { id: disputeId },
+      include: { session: true },
+    });
+    if (!existing) return c.json({ error: "Dispute not found" }, 404);
+
+    // Append vote & reasoning to private decisionRecord
+    const prevRecord = existing.decisionRecord ? JSON.parse(existing.decisionRecord) : { votes: [] };
+    const votes = Array.isArray(prevRecord.votes) ? prevRecord.votes : [];
+    votes.push({
+      jurorId: jwtUser.sub,
+      jurorAddress: jwtUser.address || null,
+      releasePercent: Number(releasePercent),
+      reason: String(reason || "").trim(),
+      evidenceReviewed: Array.isArray(evidenceReviewed) ? evidenceReviewed : [],
+      votedAt: new Date().toISOString(),
+    });
+
+    const decisionRecordObj = {
+      disputeId,
+      sessionId: existing.sessionId,
+      onChainSessionId: existing.session?.onChainId ? String(existing.session.onChainId) : null,
+      finalReleasePercent: Number(releasePercent),
+      votes,
+      evidenceHash: existing.evidenceHash,
+      resolvedAt: new Date().toISOString(),
+    };
+    const decisionRecordStr = JSON.stringify(decisionRecordObj);
+
+    const { ethers } = await import("ethers");
+    const decisionHash = ethers.keccak256(ethers.toUtf8Bytes(decisionRecordStr));
+    let decisionSignature = null;
+    const signerKey = process.env.PLATFORM_SPONSOR_PRIVATE_KEY || process.env.DEPLOY_PRIVATE_KEY;
+    if (signerKey) {
+      const wallet = new ethers.Wallet(signerKey);
+      decisionSignature = await wallet.signMessage(ethers.getBytes(decisionHash));
+    }
+
     const dispute = await db.dispute.update({
       where: { id: disputeId },
       data: {
         status: "RESOLVED",
         resolution: `Resolved via Council Quorum: ${releasePercent}% released to mentor.`,
+        decisionRecord: decisionRecordStr,
+        decisionHash,
+        decisionSignature,
         resolvedAt: new Date(),
       },
       include: { session: true },
@@ -1547,9 +1603,43 @@ app.post("/disputes/:id/vote", async (c) => {
         data: { status: "RESOLVED" },
       });
     }
-    return c.json({ success: true, dispute });
+    return c.json({ success: true, dispute, decisionHash, decisionSignature });
   } catch (e) {
     return c.json({ error: e.message }, 400);
+  }
+});
+
+/** GET /api/disputes/:id/decision — Private decision record (only visible to learner, mentor, or admin) */
+app.get("/disputes/:id/decision", authMiddleware, async (c) => {
+  const disputeId = c.req.param("id");
+  const jwtUser = c.get("user");
+  try {
+    const db = await getPrisma();
+    const dispute = await db.dispute.findUnique({
+      where: { id: disputeId },
+      include: { session: true },
+    });
+    if (!dispute) return c.json({ error: "Dispute not found" }, 404);
+
+    const isParty =
+      dispute.session?.learnerId === jwtUser.sub ||
+      dispute.session?.mentorId === jwtUser.sub ||
+      jwtUser.role === "ADMIN";
+    if (!isParty) {
+      return c.json({ error: "Forbidden: Dispute decision records are private to the session parties." }, 403);
+    }
+
+    return c.json({
+      disputeId: dispute.id,
+      status: dispute.status,
+      resolution: dispute.resolution,
+      decisionRecord: dispute.decisionRecord ? JSON.parse(dispute.decisionRecord) : null,
+      decisionHash: dispute.decisionHash || null,
+      decisionSignature: dispute.decisionSignature || null,
+      resolvedAt: dispute.resolvedAt,
+    });
+  } catch (e) {
+    return c.json({ error: e.message }, 500);
   }
 });
 
@@ -2847,8 +2937,7 @@ app.post("/mentor/gigs", async (c) => {
 
     const db = await getPrisma();
 
-    // Enforce Locked Payout Wallet Requirement
-    // Escrow releases on Arbitrum One must route to a verified, immutable recipient address.
+    // Resolve Payout Wallet: Mentor chooses Smart Wallet OR External / Exchange Wallet
     let mentor = null;
     if (mentorId) {
       try { mentor = await db.user.findUnique({ where: { id: mentorId } }); } catch {}
@@ -2860,25 +2949,32 @@ app.post("/mentor/gigs", async (c) => {
       try { mentor = await db.user.findUnique({ where: { walletAddress: mentorAddress.trim().toLowerCase() } }); } catch {}
     }
 
-    let lockedPayoutAddress = null;
-    if (mentor && mentor.walletAddress && mentor.walletLocked) {
-      lockedPayoutAddress = mentor.walletAddress;
-    } else if (mentorAddress && /^0x[a-fA-F0-9]{40}$/.test(mentorAddress.trim())) {
-      const cleanAddr = mentorAddress.trim().toLowerCase();
-      try {
-        const u = await db.user.findUnique({ where: { walletAddress: cleanAddr } });
-        if (u && u.walletLocked) {
-          lockedPayoutAddress = cleanAddr;
-          if (!mentor) mentor = u;
-        }
-      } catch {}
+    const payoutType = String(body.payoutType || "SMART_WALLET").toUpperCase() === "EXTERNAL" ? "EXTERNAL" : "SMART_WALLET";
+    let resolvedPayoutAddress = null;
+
+    if (payoutType === "EXTERNAL") {
+      if (!mentorAddress || !/^0x[a-fA-F0-9]{40}$/.test(mentorAddress.trim())) {
+        return c.json(
+          { error: "Please provide a valid 0x Arbitrum/EVM wallet or exchange deposit address." },
+          400
+        );
+      }
+      resolvedPayoutAddress = mentorAddress.trim().toLowerCase();
+    } else {
+      if (mentor) {
+        const { ensureUserSmartWallet } = await import("@/lib/smartWallet");
+        mentor = await ensureUserSmartWallet(db, mentor);
+        resolvedPayoutAddress = mentor.smartWalletAddress || mentor.walletAddress;
+      } else if (mentorAddress && /^0x[a-fA-F0-9]{40}$/.test(mentorAddress.trim())) {
+        resolvedPayoutAddress = mentorAddress.trim().toLowerCase();
+      }
     }
 
-    if (!lockedPayoutAddress) {
+    if (!resolvedPayoutAddress) {
       return c.json(
         {
-          error: "Payout wallet must be locked before creating a gig. Escrow payments on Arbitrum require a verified, locked recipient wallet address so milestone funds can be disbursed safely.",
-          code: "WALLET_NOT_LOCKED",
+          error: "A valid payout wallet address (Smart Wallet or External Address) is required to create a gig.",
+          code: "WALLET_REQUIRED",
         },
         400
       );
@@ -2907,7 +3003,8 @@ app.post("/mentor/gigs", async (c) => {
         mentorPhoto:
           mentorPhoto ||
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-        mentorAddress: lockedPayoutAddress.toLowerCase(),
+        mentorAddress: resolvedPayoutAddress.toLowerCase(),
+        payoutType,
         mentorId: mentor ? mentor.id : (mentorId || null),
         meetingPlatform: meetingPlatform || "Google Meet",
         meetingLink: meetingLink || null,
@@ -3798,6 +3895,158 @@ app.post("/enrollments/:id/agree-completion", authMiddleware, async (c) => {
   }
 });
 
+/** POST /api/escrow/fund-gasless — Fund escrow 100% gasless via Candide ERC-4337 Smart Wallet */
+app.post("/escrow/fund-gasless", authMiddleware, async (c) => {
+  const jwtUser = c.get("user");
+  const { mentorAddress, subtotalUnits } = await c.req.json();
+
+  if (!mentorAddress || !subtotalUnits) {
+    return c.json({ error: "mentorAddress and subtotalUnits are required." }, 400);
+  }
+
+  try {
+    const db = await getPrisma();
+    let user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+
+    const { ensureUserSmartWallet, executeCandideGaslessTx, decryptSignerKey } = await import("@/lib/smartWallet");
+    user = await ensureUserSmartWallet(db, user);
+
+    const { ethers } = await import("ethers");
+    const { ACTIVE_CONTRACTS } = await import("@/lib/networkConfig");
+    const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc";
+    const routerAddress = ACTIVE_CONTRACTS?.escrowRouter || process.env.NEXT_PUBLIC_ESCROW_CONTRACT;
+    const usdcAddress = ACTIVE_CONTRACTS?.usdc || process.env.NEXT_PUBLIC_USDC_ADDRESS;
+
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const subtotal = BigInt(subtotalUnits);
+    const fee = (subtotal * 1000n) / 10000n;
+    const total = subtotal + fee;
+
+    const usdcAbi = [
+      "function balanceOf(address owner) view returns (uint256)",
+      "function approve(address spender, uint256 amount) returns (bool)",
+    ];
+    const routerAbi = [
+      "function createSession(address mentor, uint256[] calldata milestoneAmounts) external returns (uint256 sessionId)",
+      "event SessionCreated(uint256 indexed sessionId, address learner, address mentor, uint256 totalAmount)",
+    ];
+
+    const usdcContract = new ethers.Contract(usdcAddress, usdcAbi, provider);
+    const smartAddr = user.smartWalletAddress || user.walletAddress;
+    const balance = await usdcContract.balanceOf(smartAddr);
+
+    if (balance < total) {
+      const curUsdc = (Number(balance) / 1e6).toFixed(2);
+      const reqUsdc = (Number(total) / 1e6).toFixed(2);
+      return c.json(
+        {
+          error: `Insufficient USDC in your Smart Wallet (${smartAddr.slice(0, 6)}...${smartAddr.slice(-4)}). Balance: ${curUsdc} USDC, Required: ${reqUsdc} USDC.`,
+          code: "INSUFFICIENT_USDC",
+          balance: curUsdc,
+          needed: reqUsdc,
+          smartWalletAddress: smartAddr,
+        },
+        400
+      );
+    }
+
+    const usdcIface = new ethers.Interface(usdcAbi);
+    const routerIface = new ethers.Interface(routerAbi);
+    const approveData = usdcIface.encodeFunctionData("approve", [routerAddress, total]);
+    const createData = routerIface.encodeFunctionData("createSession", [mentorAddress, [subtotal]]);
+
+    let txHash = null;
+    let sessionId = null;
+
+    if (process.env.CANDIDE_BUNDLER_URL) {
+      const res = await executeCandideGaslessTx({
+        user,
+        transactions: [
+          { to: usdcAddress, value: 0n, data: approveData },
+          { to: routerAddress, value: 0n, data: createData },
+        ],
+        rpcUrl,
+      });
+      txHash = res.txHash;
+    } else {
+      const sponsorKey = process.env.PLATFORM_SPONSOR_PRIVATE_KEY || process.env.DEPLOY_PRIVATE_KEY;
+      if (!sponsorKey || !user.encryptedSignerKey) {
+        return c.json({ error: "Candide Bundler or Sponsor Relayer is not configured." }, 500);
+      }
+      const ownerPriv = decryptSignerKey(user.encryptedSignerKey);
+      const ownerWallet = new ethers.Wallet(ownerPriv, provider);
+      const ownerBal = await usdcContract.balanceOf(ownerWallet.address);
+
+      const sponsorWallet = new ethers.Wallet(sponsorKey, provider);
+      const execWallet = ownerBal >= total ? ownerWallet : sponsorWallet;
+
+      if (execWallet.address === ownerWallet.address) {
+        const ethBal = await provider.getBalance(ownerWallet.address);
+        if (ethBal < ethers.parseEther("0.0001")) {
+          const gasTx = await sponsorWallet.sendTransaction({
+            to: ownerWallet.address,
+            value: ethers.parseEther("0.0002"),
+          });
+          await gasTx.wait(1);
+        }
+      }
+
+      const writeUsdc = new ethers.Contract(usdcAddress, usdcAbi, execWallet);
+      const writeRouter = new ethers.Contract(routerAddress, routerAbi, execWallet);
+      const appTx = await writeUsdc.approve(routerAddress, total);
+      await appTx.wait(1);
+      const crTx = await writeRouter.createSession(mentorAddress, [subtotal], { gasLimit: 450000 });
+      const receipt = await crTx.wait(1);
+      if (!receipt || receipt.status !== 1) {
+        return c.json({ error: "On-chain escrow creation reverted." }, 400);
+      }
+      txHash = receipt.hash;
+
+      for (const log of receipt.logs) {
+        try {
+          const parsed = routerIface.parseLog(log);
+          if (parsed && parsed.name === "SessionCreated") {
+            sessionId = parsed.args.sessionId.toString();
+            break;
+          }
+        } catch {}
+      }
+    }
+
+    if (txHash && !sessionId) {
+      const rec = await provider.getTransactionReceipt(txHash).catch(() => null);
+      if (rec?.logs) {
+        for (const log of rec.logs) {
+          try {
+            const parsed = routerIface.parseLog(log);
+            if (parsed && parsed.name === "SessionCreated") {
+              sessionId = parsed.args.sessionId.toString();
+              break;
+            }
+          } catch {}
+        }
+      }
+    }
+
+    if (!txHash) {
+      return c.json({ error: "Failed to broadcast gasless escrow transaction." }, 400);
+    }
+
+    const receipt = await provider.getTransactionReceipt(txHash).catch(() => null);
+    return c.json({
+      success: true,
+      txHash,
+      sessionId: sessionId || "0",
+      blockNumber: receipt?.blockNumber || null,
+      contractAddress: routerAddress,
+      smartWalletAddress: smartAddr,
+    });
+  } catch (err) {
+    return c.json({ error: err.shortMessage || err.message || "Gasless escrow failed" }, 400);
+  }
+});
+
 /** POST /api/enrollments/:id/complete-and-release — Complete mentorship, release escrow, and generate on-chain certificate */
 app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
   const enrollmentId = c.req.param("id");
@@ -3905,7 +4154,9 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
 
       const provider = new ethers.JsonRpcProvider(rpcUrl);
       const routerAbi = [
+        "function releaseEscrow(uint256 sessionId) external",
         "function releaseEscrowWithSig(uint256 sessionId, uint256 deadline, bytes signature) external",
+        "function nonces(address owner) external view returns (uint256)",
         "function getSession(uint256 sessionId) external view returns (address learner, address mentor, uint256 totalAmount, uint256 platformFeeAmount, uint8 status, uint256 createdAt, uint256 milestoneCount)",
         "event SessionCompleted(uint256 indexed sessionId)",
       ];
@@ -3949,31 +4200,101 @@ app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
           }
         }
       } else {
-        // Execute gasless EIP-712 meta-transaction using learner's signature
-        if (!signature || !deadline) {
-          return c.json(
-            { error: "Learner EIP-712 signature is required to release escrow funds on-chain." },
-            400
-          );
-        }
-        if (!privateKey) {
-          return c.json({ error: "Sponsor relayer wallet is not configured." }, 500);
-        }
+        // Gasless release via Candide ERC-4337 Smart Wallet OR EIP-712 / Sponsor Relayer (Zero MetaMask required)
+        const learnerUser = enrollment.learner;
+        const onChainLearner = sess ? String(sess[0]).toLowerCase() : "";
 
         try {
-          const wallet = new ethers.Wallet(privateKey, provider);
-          const writeRouter = new ethers.Contract(routerAddress, routerAbi, wallet);
-          const relTx = await writeRouter.releaseEscrowWithSig(
-            Number(enrollment.onchainSessionId),
-            Number(deadline),
-            signature,
-            { gasLimit: 400000 }
-          );
-          const receipt = await relTx.wait(1);
-          if (!receipt || receipt.status !== 1) {
-            return c.json({ error: "On-chain escrow release transaction reverted." }, 400);
+          if (signature && deadline) {
+            if (!privateKey) return c.json({ error: "Sponsor relayer wallet is not configured." }, 500);
+            const wallet = new ethers.Wallet(privateKey, provider);
+            const writeRouter = new ethers.Contract(routerAddress, routerAbi, wallet);
+            const relTx = await writeRouter.releaseEscrowWithSig(
+              Number(enrollment.onchainSessionId),
+              Number(deadline),
+              signature,
+              { gasLimit: 400000 }
+            );
+            const receipt = await relTx.wait(1);
+            if (!receipt || receipt.status !== 1) {
+              return c.json({ error: "On-chain escrow release transaction reverted." }, 400);
+            }
+            txHash = receipt.hash;
+          } else if (learnerUser?.encryptedSignerKey) {
+            const { executeCandideGaslessTx, decryptSignerKey } = await import("@/lib/smartWallet");
+            const iface = new ethers.Interface(routerAbi);
+            const calldata = iface.encodeFunctionData("releaseEscrow", [Number(enrollment.onchainSessionId)]);
+
+            // Try Candide ERC-4337 Bundler + Paymaster UserOperation first
+            if (process.env.CANDIDE_BUNDLER_URL) {
+              const candideRes = await executeCandideGaslessTx({
+                user: learnerUser,
+                transactions: [{ to: routerAddress, value: 0n, data: calldata }],
+                rpcUrl,
+              });
+              txHash = candideRes.txHash;
+            }
+
+            // Fallback: sign EIP-712 via learner's server-side Smart Wallet owner key if session learner matches
+            if (!txHash && privateKey) {
+              const ownerPriv = decryptSignerKey(learnerUser.encryptedSignerKey);
+              const ownerWallet = new ethers.Wallet(ownerPriv);
+              const sponsorWallet = new ethers.Wallet(privateKey, provider);
+              const writeRouter = new ethers.Contract(routerAddress, routerAbi, sponsorWallet);
+
+              if (onChainLearner === ownerWallet.address.toLowerCase()) {
+                const nonce = await readRouter.nonces(ownerWallet.address);
+                const net = await provider.getNetwork();
+                const sigDeadline = Math.floor(Date.now() / 1000) + 3600;
+                const sig = await ownerWallet.signTypedData(
+                  {
+                    name: "TrustLessonEscrow",
+                    version: "1",
+                    chainId: Number(net.chainId),
+                    verifyingContract: routerAddress,
+                  },
+                  {
+                    ReleaseEscrow: [
+                      { name: "sessionId", type: "uint256" },
+                      { name: "learner", type: "address" },
+                      { name: "nonce", type: "uint256" },
+                      { name: "deadline", type: "uint256" },
+                    ],
+                  },
+                  {
+                    sessionId: BigInt(enrollment.onchainSessionId),
+                    learner: ownerWallet.address,
+                    nonce: BigInt(nonce),
+                    deadline: BigInt(sigDeadline),
+                  }
+                );
+                const relTx = await writeRouter.releaseEscrowWithSig(
+                  Number(enrollment.onchainSessionId),
+                  sigDeadline,
+                  sig,
+                  { gasLimit: 400000 }
+                );
+                const receipt = await relTx.wait(1);
+                if (receipt && receipt.status === 1) txHash = receipt.hash;
+              } else if (onChainLearner === sponsorWallet.address.toLowerCase()) {
+                const relTx = await writeRouter.releaseEscrow(Number(enrollment.onchainSessionId), {
+                  gasLimit: 400000,
+                });
+                const receipt = await relTx.wait(1);
+                if (receipt && receipt.status === 1) txHash = receipt.hash;
+              }
+            }
+          } else if (privateKey) {
+            const sponsorWallet = new ethers.Wallet(privateKey, provider);
+            if (onChainLearner === sponsorWallet.address.toLowerCase()) {
+              const writeRouter = new ethers.Contract(routerAddress, routerAbi, sponsorWallet);
+              const relTx = await writeRouter.releaseEscrow(Number(enrollment.onchainSessionId), {
+                gasLimit: 400000,
+              });
+              const receipt = await relTx.wait(1);
+              if (receipt && receipt.status === 1) txHash = receipt.hash;
+            }
           }
-          txHash = receipt.hash;
         } catch (relErr) {
           return c.json(
             { error: `On-chain release failed: ${relErr.shortMessage || relErr.message}` },

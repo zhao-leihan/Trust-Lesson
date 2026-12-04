@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useCallback } from "react";
 import { ethers } from "ethers";
@@ -56,20 +56,6 @@ export function useWalletBalances(targetAddress) {
 
   useEffect(() => {
     fetchBalances();
-
-    // Listen for MetaMask account or chain changes
-    if (typeof window !== "undefined" && window.ethereum?.on) {
-      const handleAccounts = () => fetchBalances();
-      const handleChain = () => fetchBalances();
-      window.ethereum.on("accountsChanged", handleAccounts);
-      window.ethereum.on("chainChanged", handleChain);
-      return () => {
-        if (window.ethereum?.removeListener) {
-          window.ethereum.removeListener("accountsChanged", handleAccounts);
-          window.ethereum.removeListener("chainChanged", handleChain);
-        }
-      };
-    }
   }, [fetchBalances]);
 
   return {

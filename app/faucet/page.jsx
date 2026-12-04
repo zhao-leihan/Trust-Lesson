@@ -1,8 +1,9 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Footer from "../../src/components/Footer";
+import { useAuth } from "../../src/context/AuthContext";
 import {
   Coins,
   CheckCircle2,
@@ -17,32 +18,24 @@ import {
 } from "lucide-react";
 
 export default function FaucetPage() {
+  const { user, walletAddress } = useAuth();
   const [recipientAddress, setRecipientAddress] = useState("");
   const [selectedAmount, setSelectedAmount] = useState(250);
   const [isLoading, setIsLoading] = useState(false);
   const [claimSuccess, setClaimSuccess] = useState(null);
   const [claimError, setClaimError] = useState("");
-  const [isAddingToken, setIsAddingToken] = useState(false);
-  const [tokenAddedSuccess, setTokenAddedSuccess] = useState(false);
   const [userBalance, setUserBalance] = useState(null);
   const [isCheckingBalance, setIsCheckingBalance] = useState(false);
 
   const tokenAddress = process.env.NEXT_PUBLIC_USDC_ADDRESS || "0x65BfF36b3FD34c58F6543537871D9066CEbA6A44";
 
   useEffect(() => {
-    // Auto-fill connected wallet if MetaMask is available
-    if (typeof window !== "undefined" && window.ethereum) {
-      window.ethereum
-        .request({ method: "eth_accounts" })
-        .then((accounts) => {
-          if (accounts && accounts[0]) {
-            setRecipientAddress(accounts[0]);
-            fetchUserBalance(accounts[0]);
-          }
-        })
-        .catch(() => {});
+    const activeAddr = walletAddress || user?.walletAddress;
+    if (activeAddr && !recipientAddress) {
+      setRecipientAddress(activeAddr);
+      fetchUserBalance(activeAddr);
     }
-  }, []);
+  }, [walletAddress, user?.walletAddress]);
 
   const fetchUserBalance = async (addr) => {
     const target = (addr || recipientAddress).trim();
@@ -66,18 +59,12 @@ export default function FaucetPage() {
   };
 
   const handleUseConnectedWallet = async () => {
-    if (typeof window !== "undefined" && window.ethereum) {
-      try {
-        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-        if (accounts && accounts[0]) {
-          setRecipientAddress(accounts[0]);
-          fetchUserBalance(accounts[0]);
-        }
-      } catch (err) {
-        setClaimError("Failed to connect wallet: " + err.message);
-      }
+    const activeAddr = walletAddress || user?.walletAddress;
+    if (activeAddr) {
+      setRecipientAddress(activeAddr);
+      fetchUserBalance(activeAddr);
     } else {
-      setClaimError("No Web3 wallet detected. Please enter your address manually.");
+      setClaimError("Please sign in to auto-fill your Smart Wallet, or enter your address manually.");
     }
   };
 
@@ -114,34 +101,6 @@ export default function FaucetPage() {
       setClaimError(err.message || "Failed to process faucet claim.");
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleAddToMetaMask = async () => {
-    if (typeof window !== "undefined" && window.ethereum) {
-      setIsAddingToken(true);
-      try {
-        await window.ethereum.request({
-          method: "wallet_watchAsset",
-          params: {
-            type: "ERC20",
-            options: {
-              address: tokenAddress,
-              symbol: "USDC",
-              decimals: 6,
-              image: "https://cryptologos.cc/logos/usd-coin-usdc-logo.png",
-            },
-          },
-        });
-        setTokenAddedSuccess(true);
-        setTimeout(() => setTokenAddedSuccess(false), 4000);
-      } catch (err) {
-        console.warn("User rejected adding token:", err.message);
-      } finally {
-        setIsAddingToken(false);
-      }
-    } else {
-      alert("MetaMask or Web3 wallet not detected in your browser.");
     }
   };
 
@@ -292,20 +251,15 @@ export default function FaucetPage() {
             </button>
           </form>
 
-          {/* 1-Click MetaMask Import */}
+          {/* Token Contract Info */}
           <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <span className="text-slate-500">
-              Contract: <code className="font-mono text-slate-700 font-bold bg-slate-100 px-2 py-0.5 rounded">{tokenAddress.slice(0, 6)}...{tokenAddress.slice(-4)}</code>
+              Token Contract: <code className="font-mono text-slate-700 font-bold bg-slate-100 px-2 py-0.5 rounded">{tokenAddress.slice(0, 6)}...{tokenAddress.slice(-4)}</code>
             </span>
-            <button
-              type="button"
-              onClick={handleAddToMetaMask}
-              disabled={isAddingToken}
-              className="self-start sm:self-auto px-4 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles size={13} className="text-purple-600" />
-              <span>{tokenAddedSuccess ? "Added to MetaMask!" : "Add USDC to MetaMask (1-Click)"}</span>
-            </button>
+            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-bold">
+              <Sparkles size={13} className="text-emerald-600" />
+              <span>Compatible with Candide Smart Wallet</span>
+            </span>
           </div>
         </div>
 

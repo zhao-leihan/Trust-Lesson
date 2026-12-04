@@ -8,9 +8,11 @@ datasource db {
 }
 
 model User {
-  id                String    @id @default(uuid())
-  walletAddress     String?   @unique
-  passwordHash      String?
+  id                 String    @id @default(uuid())
+  walletAddress      String?   @unique
+  smartWalletAddress String?
+  encryptedSignerKey String?
+  passwordHash       String?
   role              String    @default("LEARNER") // "LEARNER" | "MENTOR" | "ADMIN"
   name              String?
   nickname          String?
@@ -83,6 +85,7 @@ model Offering {
   mentorName      String
   mentorPhoto     String
   mentorAddress   String?
+  payoutType      String   @default("SMART_WALLET") // "SMART_WALLET" | "EXTERNAL"
   mentorId        String?
   meetingPlatform String?  @default("Google Meet") // "Google Meet" | "Zoom" | "Discord" | "In-App"
   meetingLink     String?
@@ -171,14 +174,17 @@ model VideoPurchase {
 }
 
 model Dispute {
-  id           String    @id @default(uuid())
-  sessionId    String    @unique
-  raisedById   String
-  reason       String
-  evidenceHash String
-  status       String    @default("OPEN") // "OPEN" | "UNDER_REVIEW" | "RESOLVED"
-  resolution   String?
-  resolvedAt   DateTime?
+  id                String    @id @default(uuid())
+  sessionId         String    @unique
+  raisedById        String
+  reason            String
+  evidenceHash      String
+  status            String    @default("OPEN") // "OPEN" | "UNDER_REVIEW" | "RESOLVED"
+  resolution        String?
+  decisionRecord    String?   // JSON: { session, releasePercent, votes: [{ juror, releasePercent, reason }], evidenceReviewed }
+  decisionHash      String?   // keccak256 hash of decisionRecord for tamper-proof anchoring
+  decisionSignature String?   // EIP-191/712 signature of resolver over decisionHash
+  resolvedAt        DateTime?
 
   session  Session @relation(fields: [sessionId], references: [id])
   raisedBy User    @relation(fields: [raisedById], references: [id])

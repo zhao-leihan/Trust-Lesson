@@ -1809,40 +1809,18 @@ function MentorDashboardView({ user }) {
   const [showParticleBurst, setShowParticleBurst] = useState(false);
   const [mentorWalletUsdcBalance, setMentorWalletUsdcBalance] = useState(null);
 
-  const getEvmProvider = () => {
-    if (typeof window === "undefined") return null;
-    // 1. EIP-6963 Discovery via AuthContext
-    if (typeof getWalletProvider === "function") {
-      const mmProvider = getWalletProvider("metamask");
-      if (mmProvider) return mmProvider;
-    }
-    // 2. If multiple extension providers exist in window.ethereum, pick genuine MetaMask
-    if (window.ethereum?.providers?.length) {
-      const mm = window.ethereum.providers.find(
-        (p) => p.isMetaMask && !p.isPhantom && !p.isCoinbaseWallet && !p.isRabby && !p.isRainbow
-      );
-      if (mm) return mm;
-    }
-    // 3. Provider map
-    if (window.ethereum?.providerMap?.get?.("MetaMask")) {
-      return window.ethereum.providerMap.get("MetaMask");
-    }
-    // 4. Fallback only if genuinely MetaMask and not Phantom
-    if (window.ethereum?.isMetaMask && !window.ethereum?.isPhantom) {
-      return window.ethereum;
-    }
-    return window.ethereum || null;
-  };
+  const getEvmProvider = () => null;
 
   const fetchMentorWalletBalance = async () => {
-    const activeProvider = getEvmProvider();
-    if (activeProvider) {
+    const targetAddr = user?.walletAddress || walletAddress;
+    if (targetAddr) {
       try {
         const { ethers } = await import("ethers");
-        const provider = new ethers.BrowserProvider(activeProvider);
-        const accounts = await provider.listAccounts();
-        if (accounts && accounts.length > 0) {
-          const userAddress = await accounts[0].getAddress();
+        const { getActiveNetwork } = await import("../../lib/networkConfig");
+        const net = getActiveNetwork();
+        const provider = new ethers.JsonRpcProvider(net.rpcUrl);
+        if (targetAddr) {
+          const userAddress = targetAddr;
           const usdcAddress = process.env.NEXT_PUBLIC_USDC_ADDRESS || "0x65BfF36b3FD34c58F6543537871D9066CEbA6A44";
           const usdc = new ethers.Contract(
             usdcAddress,
