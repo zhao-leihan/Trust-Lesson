@@ -69,7 +69,6 @@ import {
   RainbowIcon,
   WalletConnectIcon,
 } from "../../src/components/WalletIcons";
-import WalletConnectCard from "../../src/components/WalletConnectCard";
 import { useWalletBalances } from "../../src/hooks/useWalletBalances";
 import StudentSatisfactionView from "../../src/components/StudentSatisfactionView";
 import CertificateCard from "../../src/components/certificate/CertificateCard";
@@ -1413,8 +1412,6 @@ function AdminDashboardView({ user }) {
                 Non-custodial smart contract wallet collecting the 10% protocol fee cut on Arbitrum One.
               </p>
             </div>
-
-            <WalletConnectCard />
 
             <div className="bg-white border-2 border-purple-100 rounded-3xl p-6 sm:p-7 space-y-4 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2865,8 +2862,6 @@ function MentorDashboardView({ user }) {
         {/* TAB 1: OVERVIEW (REAL FINANCIAL DATA - ZERO MOCKUP)    */}
         {/* ══════════════════════════════════════════════════════ */}
         <TabsContent value="overview" className="space-y-8 pt-4">
-          <WalletConnectCard />
-
           {/* Real Metrics Cards directly in section container with no redundant wrapper */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-8">
             {/* Card 1: 30-Day Earnings (Hero Highlight with Purple Accent Icon) */}
@@ -3203,8 +3198,6 @@ function MentorDashboardView({ user }) {
               Connect your Web3 wallet for non-custodial milestone disbursements and automated escrow payouts.
             </p>
           </div>
-
-          <WalletConnectCard />
 
           {/* Escrow Balance & Protocol Settlement Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-4 border-t border-purple-100 text-xs">
@@ -5859,8 +5852,6 @@ function StudentDashboardView({ user }) {
 
         {/* STUDENT TAB 1: OVERVIEW */}
         <TabsContent value="overview" className="space-y-6">
-          <WalletConnectCard />
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs hover:border-purple-200 transition-all">
               <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center mb-2.5">
@@ -5930,8 +5921,6 @@ function StudentDashboardView({ user }) {
 
         {/* STUDENT TAB 3: ESCROW WALLET */}
         <TabsContent value="wallet" className="space-y-6">
-          <WalletConnectCard />
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/40 to-white border border-emerald-100/90 shadow-2xs">
               <div className="flex items-center justify-between mb-2">
