@@ -2264,6 +2264,8 @@ app.post("/explore", async (c) => {
         mentorId: body.mentorId || null,
         meetingPlatform: body.meetingPlatform || "Google Meet",
         meetingLink: body.meetingLink || null,
+        classMode: body.classMode === "GROUP" ? "GROUP" : "ONE_ON_ONE",
+        maxMembers: body.classMode === "GROUP" ? Math.max(2, Math.min(50, Number(body.maxMembers) || 5)) : 1,
         packages: body.packages ? JSON.stringify(body.packages) : null,
         modules: body.modules ? JSON.stringify(body.modules) : null,
         milestones: body.milestones ? JSON.stringify(body.milestones) : null,
@@ -3019,6 +3021,8 @@ app.post("/mentor/gigs", async (c) => {
         mentorId: mentor ? mentor.id : (mentorId || null),
         meetingPlatform: meetingPlatform || "Google Meet",
         meetingLink: meetingLink || null,
+        classMode: body.classMode === "GROUP" ? "GROUP" : "ONE_ON_ONE",
+        maxMembers: body.classMode === "GROUP" ? Math.max(2, Math.min(50, Number(body.maxMembers) || 5)) : 1,
         packages: JSON.stringify(structuredPackages),
         modules: JSON.stringify(modules),
         milestones: JSON.stringify(
@@ -3178,6 +3182,37 @@ app.post("/enrollments", authMiddleware, async (c) => {
 
   try {
     const enrollment = await db.$transaction(async (tx) => {
+      let assignedGroupRoomId = null;
+      if (gig.classMode === "GROUP") {
+        const roomCap = Math.max(2, Number(gig.maxMembers) || 5);
+        const openRooms = await tx.groupRoom.findMany({
+          where: {
+            offeringId: gigId,
+            status: { in: ["OPEN", "IN_PROGRESS"] },
+          },
+          include: { enrollments: { select: { id: true } } },
+          orderBy: { createdAt: "asc" },
+        });
+        const availableRoom = openRooms.find((r) => r.enrollments.length < (r.maxMembers || roomCap));
+        if (availableRoom) {
+          assignedGroupRoomId = availableRoom.id;
+        } else {
+          const roomCode = `trust-lesson-${gigId.slice(0, 8)}-${Date.now().toString(36)}`;
+          const newRoom = await tx.groupRoom.create({
+            data: {
+              offeringId: gigId,
+              mentorId: targetMentorId,
+              title: gig.title || "Group Study Room",
+              maxMembers: roomCap,
+              meetingProvider: gig.meetingPlatform || "Google Meet",
+              meetingUrl: gig.meetingLink || `https://meet.jit.si/${roomCode}`,
+              status: "OPEN",
+            },
+          });
+          assignedGroupRoomId = newRoom.id;
+        }
+      }
+
       const created = await tx.enrollment.create({
         data: {
           gigId,
@@ -3192,8 +3227,9 @@ app.post("/enrollments", authMiddleware, async (c) => {
           sessionsReserved: 0,
           sessionsUsed: 0,
           expiresAt,
+          groupRoomId: assignedGroupRoomId,
         },
-        include: { gig: true, mentor: true, learner: true },
+        include: { gig: true, mentor: true, learner: true, groupRoom: true },
       });
 
       // Append QuotaLedger INITIAL_GRANT
@@ -3502,9 +3538,58 @@ app.get("/enrollments/:id", authMiddleware, async (c) => {
   const realCreateTx = sessionRecord?.txHashCreate || (enrollment.onchainSessionId?.toString() === "5" ? "0x046f016f52294fe7aa5d0917a8cc3f4bf4c439f112a99c78c9f4e841a5ce5f1c" : null);
   const realReleaseTx = sessionRecord?.txHashRelease || (enrollment.onchainSessionId?.toString() === "5" ? "0x29a61b01243a0c3aafa2e0da356f0db63df69c50710a786ee4d5b7b9f38bd8fa" : null);
 
+  let groupRoomPayload = null;
+  if (enrollment.groupRoomId) {
+    const room = await db.groupRoom.findUnique({
+      where: { id: enrollment.groupRoomId },
+      include: {
+        enrollments: {
+          where: { escrowStatus: { notIn: ["CANCELLED", "REFUNDED"] } },
+          select: {
+            id: true,
+            learnerId: true,
+            escrowStatus: true,
+            releaseVoted: true,
+            releaseVotedAt: true,
+            learner: { select: { id: true, name: true, avatarUrl: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    }).catch(() => null);
+
+    if (room) {
+      const activeCount = room.enrollments.length;
+      const agreedCount = room.enrollments.filter((e) => e.releaseVoted).length;
+      const quorumRequired = Math.max(1, Math.ceil(activeCount * 0.5));
+      groupRoomPayload = {
+        id: room.id,
+        title: room.title,
+        maxMembers: room.maxMembers,
+        meetingUrl: room.meetingUrl,
+        meetingProvider: room.meetingProvider,
+        status: room.status,
+        mentorAgreed: room.mentorAgreed,
+        activeMembersCount: activeCount,
+        agreedVotesCount: agreedCount,
+        quorumRequired,
+        quorumMet: activeCount > 0 && agreedCount >= quorumRequired,
+        members: room.enrollments.map((e) => ({
+          enrollmentId: e.id,
+          learnerId: e.learnerId,
+          name: e.learner?.name || "Learner",
+          avatarUrl: e.learner?.avatarUrl || null,
+          releaseVoted: e.releaseVoted,
+          escrowStatus: e.escrowStatus,
+        })),
+      };
+    }
+  }
+
   return c.json({
     enrollment: {
       ...enrollment,
+      groupRoom: groupRoomPayload,
       onchainSessionId: enrollment.onchainSessionId ? enrollment.onchainSessionId.toString() : null,
       txHash: realCreateTx,
       txHashRelease: realReleaseTx,
@@ -3540,6 +3625,93 @@ app.get("/enrollments/:id", authMiddleware, async (c) => {
     meetings: participants.map((p) => p.meeting),
     assignments,
   });
+});
+
+/** POST /api/group-rooms/:id/vote-release — Cast >= 50% member consensus vote or mentor agreement for group release */
+app.post("/group-rooms/:id/vote-release", authMiddleware, async (c) => {
+  const roomId = c.req.param("id");
+  const jwtUser = c.get("user");
+  const db = await getPrisma();
+
+  try {
+    const room = await db.groupRoom.findUnique({
+      where: { id: roomId },
+      include: {
+        offering: true,
+        enrollments: {
+          where: { escrowStatus: { notIn: ["CANCELLED", "REFUNDED"] } },
+          include: { learner: true },
+        },
+      },
+    });
+    if (!room) return c.json({ error: "Group room not found." }, 404);
+
+    const isMentor = room.mentorId === jwtUser.sub;
+    const memberEnrollment = room.enrollments.find((e) => e.learnerId === jwtUser.sub);
+
+    if (!isMentor && !memberEnrollment) {
+      return c.json({ error: "You are not a member of this group room." }, 403);
+    }
+
+    if (isMentor) {
+      await db.groupRoom.update({
+        where: { id: roomId },
+        data: { mentorAgreed: true },
+      });
+    } else if (memberEnrollment && !memberEnrollment.releaseVoted) {
+      await db.enrollment.update({
+        where: { id: memberEnrollment.id },
+        data: { releaseVoted: true, releaseVotedAt: new Date() },
+      });
+    }
+
+    const updatedRoom = await db.groupRoom.findUnique({
+      where: { id: roomId },
+      include: {
+        offering: true,
+        enrollments: {
+          where: { escrowStatus: { notIn: ["CANCELLED", "REFUNDED"] } },
+        },
+      },
+    });
+
+    const activeCount = updatedRoom.enrollments.length;
+    const agreedCount = updatedRoom.enrollments.filter((e) => e.releaseVoted).length;
+    const quorumRequired = Math.max(1, Math.ceil(activeCount * 0.5));
+    const quorumMet = activeCount > 0 && agreedCount >= quorumRequired;
+
+    let released = false;
+    if (quorumMet && updatedRoom.mentorAgreed && updatedRoom.status !== "COMPLETED") {
+      await db.$transaction(async (tx) => {
+        await tx.groupRoom.update({
+          where: { id: roomId },
+          data: { status: "COMPLETED" },
+        });
+        await tx.enrollment.updateMany({
+          where: {
+            groupRoomId: roomId,
+            escrowStatus: { notIn: ["CANCELLED", "REFUNDED", "COMPLETED"] },
+          },
+          data: { escrowStatus: "COMPLETED" },
+        });
+      });
+      released = true;
+    }
+
+    return c.json({
+      success: true,
+      roomId,
+      activeMembersCount: activeCount,
+      agreedVotesCount: agreedCount,
+      quorumRequired,
+      quorumMet,
+      mentorAgreed: updatedRoom.mentorAgreed,
+      released,
+      status: released ? "COMPLETED" : updatedRoom.status,
+    });
+  } catch (err) {
+    return c.json({ error: err.message || "Failed to record group consensus vote." }, 400);
+  }
 });
 
 /** POST /api/enrollments/:id/assignments — Mentor creates an assignment */

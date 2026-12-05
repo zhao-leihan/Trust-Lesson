@@ -321,6 +321,8 @@ export default function CreateGigPage() {
   // Online Collaboration (Live meeting is optional)
   const [hasOnlineMeeting, setHasOnlineMeeting] = useState(true);
   const [meetingPlatform, setMeetingPlatform] = useState("Google Meet");
+  const [classMode, setClassMode] = useState("ONE_ON_ONE");
+  const [maxMembers, setMaxMembers] = useState(5);
   const [meetingLink, setMeetingLink] = useState("");
 
   // 3-Tier Packages (Max 3: Basic, Standard, Premium)
@@ -786,6 +788,8 @@ export default function CreateGigPage() {
         galleryImages: galleryImages.slice(0, 5),
         meetingPlatform: meetingPlatform || "Google Meet",
         meetingLink: "AUTO_GENERATED",
+        classMode,
+        maxMembers: classMode === "GROUP" ? Math.max(2, Math.min(50, Number(maxMembers) || 5)) : 1,
         packages: effectivePackages,
         modules,
         duration: effectivePackages[0]?.duration || "1 Live Meeting",
@@ -1084,6 +1088,62 @@ export default function CreateGigPage() {
                       <Shield size={13} />
                       Arbitrum Escrow
                     </span>
+                  </div>
+
+                  {/* Class Format Selector: 1-on-1 vs Group Study Room */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-black text-slate-900 uppercase tracking-wider block">
+                          Class Format
+                        </label>
+                        <p className="text-[11px] text-slate-500">
+                          Choose 1-on-1 private mentoring or a multi-member Group Study Room (shared Google Meet &amp; at least 50% member release consensus).
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setClassMode("ONE_ON_ONE")}
+                        className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                          classMode === "ONE_ON_ONE"
+                            ? "border-purple-600 bg-white shadow-xs"
+                            : "border-slate-200 bg-white/60 hover:border-purple-200"
+                        }`}
+                      >
+                        <span className="font-extrabold text-xs text-slate-900 block">1-on-1 Private Session</span>
+                        <span className="text-[11px] text-slate-500 mt-0.5 block">Dedicated private classroom and individual schedule.</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClassMode("GROUP")}
+                        className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                          classMode === "GROUP"
+                            ? "border-purple-600 bg-white shadow-xs"
+                            : "border-slate-200 bg-white/60 hover:border-purple-200"
+                        }`}
+                      >
+                        <span className="font-extrabold text-xs text-slate-900 block">Group Study Room (Multi-Member)</span>
+                        <span className="text-[11px] text-slate-500 mt-0.5 block">Shared live video room; release requires at least 50% member agreement.</span>
+                      </button>
+                    </div>
+                    {classMode === "GROUP" && (
+                      <div className="flex items-center gap-3 pt-1">
+                        <label className="text-xs font-bold text-slate-700">Max Members per Room:</label>
+                        <input
+                          type="number"
+                          min={2}
+                          max={50}
+                          value={maxMembers}
+                          onChange={(e) => setMaxMembers(Math.max(2, Math.min(50, Number(e.target.value) || 2)))}
+                          className="w-24 px-3 py-1.5 rounded-xl border border-purple-300 bg-white text-xs font-mono font-bold text-slate-900"
+                        />
+                        <span className="text-[11px] text-purple-700 font-semibold">
+                          Quorum: {Math.ceil((Number(maxMembers) || 2) * 0.5)} / {Number(maxMembers) || 2} votes at full capacity
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Currency Selector: USDC vs USDT on Arbitrum */}

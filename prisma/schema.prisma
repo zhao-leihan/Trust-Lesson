@@ -95,6 +95,8 @@ model Offering {
   mentorId        String?
   meetingPlatform String?  @default("Google Meet") // "Google Meet" | "Zoom" | "Discord" | "In-App"
   meetingLink     String?
+  classMode       String   @default("ONE_ON_ONE") // "ONE_ON_ONE" | "GROUP"
+  maxMembers      Int      @default(1)
   verified        Boolean  @default(true)
   packages        String?  // JSON serialized up to 3 package tiers (Basic, Standard, Premium)
   modules         String?  // JSON serialized curriculum modules (title, desc, videoUrl, resources)
@@ -106,6 +108,7 @@ model Offering {
   meetings        Meeting[]
   reviews         Review[]
   taskDefinitions TaskDefinition[]
+  groupRooms      GroupRoom[]
 }
 
 model Resource {
@@ -274,12 +277,16 @@ model Enrollment {
   sessionsReserved    Int       @default(0)
   sessionsUsed        Int       @default(0)
   expiresAt           DateTime?
+  groupRoomId         String?
+  releaseVoted        Boolean   @default(false)
+  releaseVotedAt      DateTime?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
   learner             User      @relation("LearnerEnrollments", fields: [learnerId], references: [id], onDelete: Cascade)
   mentor              User      @relation("MentorEnrollments", fields: [mentorId], references: [id], onDelete: Cascade)
   gig                 Offering  @relation(fields: [gigId], references: [id], onDelete: Cascade)
+  groupRoom           GroupRoom? @relation(fields: [groupRoomId], references: [id], onDelete: SetNull)
   participants        MeetingParticipant[]
   quotaLedgers        QuotaLedger[]
   review              Review?
@@ -289,6 +296,26 @@ model Enrollment {
 
   @@index([learnerId])
   @@index([mentorId, gigId])
+  @@index([groupRoomId])
+}
+
+model GroupRoom {
+  id              String       @id @default(uuid())
+  offeringId      String
+  mentorId        String
+  title           String
+  maxMembers      Int          @default(5)
+  meetingUrl      String?
+  meetingProvider String       @default("Google Meet")
+  status          String       @default("OPEN") // "OPEN" | "IN_PROGRESS" | "PENDING_RELEASE" | "COMPLETED"
+  mentorAgreed    Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  offering        Offering     @relation(fields: [offeringId], references: [id], onDelete: Cascade)
+  enrollments     Enrollment[]
+
+  @@index([offeringId, status])
 }
 
 model MentorAvailabilitySettings {

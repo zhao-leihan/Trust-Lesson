@@ -102,6 +102,7 @@ export default function ClassroomDetailPage() {
   const [gradingAssignmentId, setGradingAssignmentId] = useState(null);
   const [gradingForm, setGradingForm] = useState({ decision: "APPROVED", score: 100, feedback: "" });
   const [actionLoading, setActionLoading] = useState(false);
+  const [votingGroupRelease, setVotingGroupRelease] = useState(false);
 
   // File upload state for tasks
   const [uploadedTaskFile, setUploadedTaskFile] = useState(null);
@@ -259,6 +260,25 @@ export default function ClassroomDetailPage() {
         data.enrollment.mentor?.walletAddress &&
         user.walletAddress.toLowerCase() === data.enrollment.mentor.walletAddress.toLowerCase()));
   const canMentorAgree = isMentor || user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+
+  const handleVoteGroupRelease = async () => {
+    const roomId = data?.enrollment?.groupRoom?.id;
+    if (!roomId) return;
+    setVotingGroupRelease(true);
+    try {
+      const res = await apiFetch(`/api/group-rooms/${roomId}/vote-release`, {
+        method: "POST",
+      });
+      if (res?.success) {
+        const refreshed = await apiFetch(`/api/enrollments/${enrollmentId}`);
+        if (refreshed?.enrollment) setData(refreshed);
+      }
+    } catch (e) {
+      alert(e.message || "Failed to record group release vote.");
+    } finally {
+      setVotingGroupRelease(false);
+    }
+  };
 
   // WebRTC P2P Direct Chat (Zero DB overhead)
   const peerUser = isMentor
@@ -698,6 +718,122 @@ export default function ClassroomDetailPage() {
               )}
             </div>
           </div>
+
+          {/* Group Study Room (Shared GMeet & >= 50% Consensus Quorum) */}
+          {data?.enrollment?.groupRoom && (
+            <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-purple-50 via-indigo-50/40 to-white border-2 border-purple-200/80 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Users size={19} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-base font-black text-slate-950">
+                        Group Study Room ({data.enrollment.groupRoom.activeMembersCount}/{data.enrollment.groupRoom.maxMembers} Members)
+                      </h3>
+                      <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold uppercase">
+                        {data.enrollment.groupRoom.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Shared {data.enrollment.groupRoom.meetingProvider || "Google Meet"} classroom. Escrow release activates when at least 50% of active members agree and the mentor confirms.
+                    </p>
+                  </div>
+                </div>
+
+                {data.enrollment.groupRoom.meetingUrl && (
+                  <a
+                    href={data.enrollment.groupRoom.meetingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-xs shrink-0 self-start sm:self-center"
+                  >
+                    <Video size={14} />
+                    <span>Join Shared Room</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+
+              {/* Consensus Progress Bar */}
+              <div className="bg-white rounded-2xl p-4 border border-purple-100 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-800">
+                    Release Consensus: {data.enrollment.groupRoom.agreedVotesCount} / {data.enrollment.groupRoom.activeMembersCount} members agreed (Quorum required: {data.enrollment.groupRoom.quorumRequired})
+                  </span>
+                  <span
+                    className={`font-extrabold ${
+                      data.enrollment.groupRoom.quorumMet ? "text-emerald-700" : "text-amber-700"
+                    }`}
+                  >
+                    {data.enrollment.groupRoom.quorumMet ? "50%+ Quorum Met" : "Waiting for 50%+ Quorum"}
+                  </span>
+                </div>
+
+                <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-500 ${
+                      data.enrollment.groupRoom.quorumMet ? "bg-emerald-500" : "bg-purple-600"
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (data.enrollment.groupRoom.agreedVotesCount /
+                            Math.max(1, data.enrollment.groupRoom.activeMembersCount)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(data.enrollment.groupRoom.members || []).map((m) => (
+                      <span
+                        key={m.enrollmentId}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                          m.releaseVoted
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : "bg-slate-50 text-slate-600 border-slate-200"
+                        }`}
+                      >
+                        <span>{m.name}</span>
+                        {m.releaseVoted && <CheckCircle2 size={11} className="text-emerald-600" />}
+                      </span>
+                    ))}
+                  </div>
+
+                  {data.enrollment.groupRoom.status !== "COMPLETED" && (
+                    <button
+                      type="button"
+                      disabled={
+                        votingGroupRelease ||
+                        (isMentor ? data.enrollment.groupRoom.mentorAgreed : data.enrollment.releaseVoted)
+                      }
+                      onClick={handleVoteGroupRelease}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer shrink-0"
+                    >
+                      <CheckCircle2 size={14} />
+                      <span>
+                        {votingGroupRelease
+                          ? "Submitting..."
+                          : isMentor
+                          ? data.enrollment.groupRoom.mentorAgreed
+                            ? "Mentor Agreed"
+                            : "Agree as Mentor"
+                          : data.enrollment.releaseVoted
+                          ? "Voted to Release"
+                          : "Agree & Vote Release"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Completion Agreement Status Banner */}
           {completionStatus.completionRequested && !completionStatus.mentorAgreed && (
