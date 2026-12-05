@@ -30,7 +30,11 @@ model User {
   stakeAmount       Float     @default(0)
   isVerified        Boolean   @default(false)
   isJuror           Boolean   @default(false)
-  walletLocked      Boolean   @default(false)
+  walletLocked          Boolean   @default(false)
+  walletFrozen          Boolean   @default(false)
+  walletPinHash         String?
+  recoveryAddress       String?
+  dailyTransferLimitUsd Float     @default(500)
   mentorLevel       String    @default("RISING") // "RISING" | "PRO" | "MASTER"
   tokenVersion      Int       @default(1)
   birthDate         String?

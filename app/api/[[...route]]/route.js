@@ -3919,6 +3919,9 @@ app.post("/escrow/fund-gasless", authMiddleware, async (c) => {
     const db = await getPrisma();
     let user = await db.user.findUnique({ where: { id: jwtUser.sub } });
     if (!user) return c.json({ error: "User not found." }, 404);
+    if (user.walletFrozen) {
+      return c.json({ error: "Your Smart Wallet is frozen. Unfreeze it in Wallet Security before funding escrow." }, 403);
+    }
 
     const { ensureUserSmartWallet, executeCandideGaslessTx, decryptSignerKey } = await import("@/lib/smartWallet");
     user = await ensureUserSmartWallet(db, user);
@@ -4061,7 +4064,7 @@ app.post("/escrow/fund-gasless", authMiddleware, async (c) => {
 /** POST /api/wallet/send — Gasless Smart Wallet transfer to external wallet or exchange via Candide ERC-4337 Paymaster */
 app.post("/wallet/send", authMiddleware, async (c) => {
   const jwtUser = c.get("user");
-  const { recipientAddress, amount, asset = "USDC" } = await c.req.json();
+  const { recipientAddress, amount, asset = "USDC", pin } = await c.req.json();
 
   try {
     const { ethers } = await import("ethers");
@@ -4082,6 +4085,39 @@ app.post("/wallet/send", authMiddleware, async (c) => {
     const db = await getPrisma();
     let user = await db.user.findUnique({ where: { id: jwtUser.sub } });
     if (!user) return c.json({ error: "User not found." }, 404);
+
+    if (user.walletFrozen) {
+      return c.json(
+        {
+          error: "Smart Wallet is frozen for security. Unfreeze it or use Recovery Sweep to your backup address.",
+          code: "WALLET_FROZEN",
+        },
+        403
+      );
+    }
+
+    if (user.walletPinHash) {
+      if (!pin || !/^\d{6}$/.test(String(pin))) {
+        return c.json({ error: "6-digit Transfer PIN is required.", code: "PIN_REQUIRED" }, 400);
+      }
+      const pinValid = verifyPassword(String(pin), user.walletPinHash);
+      if (!pinValid) {
+        return c.json({ error: "Invalid Transfer PIN." }, 403);
+      }
+    }
+
+    const maxLimit = Number(user.dailyTransferLimitUsd ?? 500);
+    if (normalizedAsset === "USDC" && maxLimit > 0 && numericAmount > maxLimit) {
+      return c.json(
+        {
+          error: `Transfer exceeds your security limit of $${maxLimit.toLocaleString()} USDC. Update your limit in Wallet Security.`,
+        },
+        400
+      );
+    }
+    if (user.walletFrozen) {
+      return c.json({ error: "Your Smart Wallet is frozen. Unfreeze it in Wallet Security before funding escrow." }, 403);
+    }
 
     const { ensureUserSmartWallet, executeCandideGaslessTx, decryptSignerKey } = await import("@/lib/smartWallet");
     user = await ensureUserSmartWallet(db, user);
@@ -4195,6 +4231,242 @@ app.post("/wallet/send", authMiddleware, async (c) => {
   } catch (err) {
     console.error("[Wallet Send Error]:", err);
     return c.json({ error: err.shortMessage || err.message || "Gasless transfer failed." }, 400);
+  }
+});
+
+/** GET /api/wallet/security — Fetch Smart Wallet anti-theft & recovery settings */
+app.get("/wallet/security", authMiddleware, async (c) => {
+  try {
+    const jwtUser = c.get("user");
+    const db = await getPrisma();
+    const user = await db.user.findUnique({
+      where: { id: jwtUser.sub },
+      select: {
+        walletFrozen: true,
+        walletPinHash: true,
+        recoveryAddress: true,
+        dailyTransferLimitUsd: true,
+        passwordHash: true,
+      },
+    });
+    if (!user) return c.json({ error: "User not found." }, 404);
+    return c.json({
+      walletFrozen: Boolean(user.walletFrozen),
+      hasPin: Boolean(user.walletPinHash),
+      hasPassword: Boolean(user.passwordHash),
+      recoveryAddress: user.recoveryAddress || "",
+      dailyTransferLimitUsd: Number(user.dailyTransferLimitUsd ?? 500),
+    });
+  } catch (err) {
+    return c.json({ error: err.message || "Failed to load wallet security." }, 500);
+  }
+});
+
+/** POST /api/wallet/security/pin — Set or update 6-digit Transfer PIN */
+app.post("/wallet/security/pin", authMiddleware, async (c) => {
+  try {
+    const jwtUser = c.get("user");
+    const { pin, currentPin, accountPassword } = await c.req.json();
+    if (!pin || !/^\d{6}$/.test(String(pin))) {
+      return c.json({ error: "Transfer PIN must be exactly 6 digits." }, 400);
+    }
+
+    const db = await getPrisma();
+    const user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+
+    if (user.walletPinHash) {
+      let authorized = false;
+      if (currentPin && verifyPassword(String(currentPin), user.walletPinHash)) {
+        authorized = true;
+      } else if (accountPassword && user.passwordHash && verifyPassword(String(accountPassword), user.passwordHash)) {
+        authorized = true;
+      }
+      if (!authorized) {
+        return c.json({ error: "Current PIN or account password is required to change your PIN." }, 403);
+      }
+    }
+
+    const hash = hashPassword(String(pin));
+    await db.user.update({
+      where: { id: user.id },
+      data: { walletPinHash: hash },
+    });
+
+    return c.json({ success: true, hasPin: true });
+  } catch (err) {
+    return c.json({ error: err.message || "Failed to update PIN." }, 400);
+  }
+});
+
+/** POST /api/wallet/security/freeze — Emergency freeze (1-click) or verified unfreeze */
+app.post("/wallet/security/freeze", authMiddleware, async (c) => {
+  try {
+    const jwtUser = c.get("user");
+    const { frozen, pin, accountPassword } = await c.req.json();
+    const nextFrozen = Boolean(frozen);
+
+    const db = await getPrisma();
+    const user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+
+    if (!nextFrozen) {
+      let verified = false;
+      if (pin && user.walletPinHash && verifyPassword(String(pin), user.walletPinHash)) {
+        verified = true;
+      } else if (accountPassword && user.passwordHash && verifyPassword(String(accountPassword), user.passwordHash)) {
+        verified = true;
+      } else if (!user.walletPinHash && !user.passwordHash) {
+        verified = true;
+      }
+      if (!verified) {
+        return c.json({ error: "Enter your Transfer PIN or account password to unfreeze your wallet." }, 403);
+      }
+    }
+
+    await db.user.update({
+      where: { id: user.id },
+      data: { walletFrozen: nextFrozen },
+    });
+
+    return c.json({ success: true, walletFrozen: nextFrozen });
+  } catch (err) {
+    return c.json({ error: err.message || "Failed to update freeze status." }, 400);
+  }
+});
+
+/** POST /api/wallet/security/settings — Update Recovery Backup Address & Transfer Limit */
+app.post("/wallet/security/settings", authMiddleware, async (c) => {
+  try {
+    const jwtUser = c.get("user");
+    const { recoveryAddress = "", dailyTransferLimitUsd = 500, pin } = await c.req.json();
+    const { ethers } = await import("ethers");
+
+    const trimmedRecovery = String(recoveryAddress || "").trim();
+    if (trimmedRecovery && (!ethers.isAddress(trimmedRecovery) || trimmedRecovery.toLowerCase() === ethers.ZeroAddress)) {
+      return c.json({ error: "Invalid recovery Arbitrum address." }, 400);
+    }
+
+    const parsedLimit = Number(dailyTransferLimitUsd);
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return c.json({ error: "Transfer limit must be greater than 0." }, 400);
+    }
+
+    const db = await getPrisma();
+    const user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+
+    if (user.walletPinHash) {
+      const ok = pin ? verifyPassword(String(pin), user.walletPinHash) : false;
+      if (!ok) {
+        return c.json({ error: "Valid 6-digit Transfer PIN is required to update security settings." }, 403);
+      }
+    }
+
+    await db.user.update({
+      where: { id: user.id },
+      data: {
+        recoveryAddress: trimmedRecovery || null,
+        dailyTransferLimitUsd: parsedLimit,
+      },
+    });
+
+    return c.json({
+      success: true,
+      recoveryAddress: trimmedRecovery,
+      dailyTransferLimitUsd: parsedLimit,
+    });
+  } catch (err) {
+    return c.json({ error: err.message || "Failed to save security settings." }, 400);
+  }
+});
+
+/** POST /api/wallet/security/recover-sweep — Emergency gasless sweep of all USDC/ETH to Recovery Address */
+app.post("/wallet/security/recover-sweep", authMiddleware, async (c) => {
+  try {
+    const jwtUser = c.get("user");
+    const { asset = "USDC", pin, accountPassword } = await c.req.json();
+    const normalizedAsset = String(asset).toUpperCase();
+    if (!["USDC", "ETH"].includes(normalizedAsset)) {
+      return c.json({ error: "Unsupported asset." }, 400);
+    }
+
+    const db = await getPrisma();
+    let user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+    if (!user.recoveryAddress) {
+      return c.json({ error: "Please set a Recovery Backup Address first." }, 400);
+    }
+
+    let verified = false;
+    if (pin && user.walletPinHash && verifyPassword(String(pin), user.walletPinHash)) {
+      verified = true;
+    } else if (accountPassword && user.passwordHash && verifyPassword(String(accountPassword), user.passwordHash)) {
+      verified = true;
+    }
+    if (!verified) {
+      return c.json({ error: "Verify your Transfer PIN or account password to run Recovery Sweep." }, 403);
+    }
+
+    const { ensureUserSmartWallet, executeCandideGaslessTx } = await import("@/lib/smartWallet");
+    user = await ensureUserSmartWallet(db, user);
+
+    const { ethers } = await import("ethers");
+    const { ACTIVE_CONTRACTS, getActiveNetwork } = await import("@/lib/networkConfig");
+    const activeNet = getActiveNetwork();
+    const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || activeNet?.rpcUrl || "https://sepolia-rollup.arbitrum.io/rpc";
+    const usdcAddress = ACTIVE_CONTRACTS?.usdc || process.env.NEXT_PUBLIC_USDC_ADDRESS;
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const smartAddr = user.smartWalletAddress || user.walletAddress;
+
+    let txPayload;
+    let sweptAmountDisplay = "0";
+    if (normalizedAsset === "USDC") {
+      const usdcAbi = [
+        "function balanceOf(address owner) view returns (uint256)",
+        "function transfer(address to, uint256 amount) returns (bool)",
+      ];
+      const usdcContract = new ethers.Contract(usdcAddress, usdcAbi, provider);
+      const bal = await usdcContract.balanceOf(smartAddr);
+      if (bal <= 0n) return c.json({ error: "No USDC balance to sweep." }, 400);
+      sweptAmountDisplay = (Number(bal) / 1e6).toFixed(2);
+      const usdcIface = new ethers.Interface(usdcAbi);
+      txPayload = {
+        to: usdcAddress,
+        value: 0n,
+        data: usdcIface.encodeFunctionData("transfer", [user.recoveryAddress, bal]),
+      };
+    } else {
+      const bal = await provider.getBalance(smartAddr);
+      if (bal <= 0n) return c.json({ error: "No ETH balance to sweep." }, 400);
+      sweptAmountDisplay = Number(ethers.formatEther(bal)).toFixed(4);
+      txPayload = {
+        to: user.recoveryAddress,
+        value: bal,
+        data: "0x",
+      };
+    }
+
+    if (!process.env.CANDIDE_BUNDLER_URL) {
+      return c.json({ error: "Candide Bundler is required for gasless recovery sweep." }, 500);
+    }
+
+    const res = await executeCandideGaslessTx({
+      user,
+      transactions: [txPayload],
+      rpcUrl,
+    });
+
+    return c.json({
+      success: true,
+      txHash: res.txHash,
+      asset: normalizedAsset,
+      amount: sweptAmountDisplay,
+      recoveryAddress: user.recoveryAddress,
+      explorerUrl: res.txHash ? `${activeNet?.explorerUrl || "https://sepolia.arbiscan.io"}/tx/${res.txHash}` : null,
+    });
+  } catch (err) {
+    return c.json({ error: err.shortMessage || err.message || "Recovery sweep failed." }, 400);
   }
 });
 
