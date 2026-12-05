@@ -4058,6 +4058,146 @@ app.post("/escrow/fund-gasless", authMiddleware, async (c) => {
   }
 });
 
+/** POST /api/wallet/send — Gasless Smart Wallet transfer to external wallet or exchange via Candide ERC-4337 Paymaster */
+app.post("/wallet/send", authMiddleware, async (c) => {
+  const jwtUser = c.get("user");
+  const { recipientAddress, amount, asset = "USDC" } = await c.req.json();
+
+  try {
+    const { ethers } = await import("ethers");
+    if (!recipientAddress || !ethers.isAddress(recipientAddress) || recipientAddress.toLowerCase() === ethers.ZeroAddress) {
+      return c.json({ error: "Please enter a valid Arbitrum wallet or exchange address." }, 400);
+    }
+
+    const normalizedAsset = String(asset).toUpperCase();
+    if (!["USDC", "ETH"].includes(normalizedAsset)) {
+      return c.json({ error: "Unsupported asset. Only USDC and ETH are supported." }, 400);
+    }
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return c.json({ error: "Amount must be greater than 0." }, 400);
+    }
+
+    const db = await getPrisma();
+    let user = await db.user.findUnique({ where: { id: jwtUser.sub } });
+    if (!user) return c.json({ error: "User not found." }, 404);
+
+    const { ensureUserSmartWallet, executeCandideGaslessTx, decryptSignerKey } = await import("@/lib/smartWallet");
+    user = await ensureUserSmartWallet(db, user);
+
+    const { ACTIVE_CONTRACTS, getActiveNetwork } = await import("@/lib/networkConfig");
+    const activeNet = getActiveNetwork();
+    const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || activeNet?.rpcUrl || "https://sepolia-rollup.arbitrum.io/rpc";
+    const usdcAddress = ACTIVE_CONTRACTS?.usdc || process.env.NEXT_PUBLIC_USDC_ADDRESS;
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+
+    const smartAddr = user.smartWalletAddress || user.walletAddress;
+    if (smartAddr.toLowerCase() === recipientAddress.toLowerCase()) {
+      return c.json({ error: "Recipient address cannot be the same as your Smart Wallet." }, 400);
+    }
+
+    const usdcAbi = [
+      "function balanceOf(address owner) view returns (uint256)",
+      "function transfer(address to, uint256 amount) returns (bool)",
+    ];
+
+    let txPayload;
+    if (normalizedAsset === "USDC") {
+      const amountUnits = ethers.parseUnits(numericAmount.toFixed(6), 6);
+      if (amountUnits <= 0n) {
+        return c.json({ error: "Amount is too small." }, 400);
+      }
+      const usdcContract = new ethers.Contract(usdcAddress, usdcAbi, provider);
+      const currentBal = await usdcContract.balanceOf(smartAddr);
+      if (currentBal < amountUnits) {
+        return c.json(
+          {
+            error: `Insufficient USDC balance. Available: ${(Number(currentBal) / 1e6).toFixed(2)} USDC.`,
+          },
+          400
+        );
+      }
+      const usdcIface = new ethers.Interface(usdcAbi);
+      txPayload = {
+        to: usdcAddress,
+        value: 0n,
+        data: usdcIface.encodeFunctionData("transfer", [recipientAddress, amountUnits]),
+      };
+    } else {
+      const amountWei = ethers.parseEther(String(amount));
+      if (amountWei <= 0n) {
+        return c.json({ error: "Amount is too small." }, 400);
+      }
+      const currentEth = await provider.getBalance(smartAddr);
+      if (currentEth < amountWei) {
+        return c.json(
+          {
+            error: `Insufficient ETH balance. Available: ${Number(ethers.formatEther(currentEth)).toFixed(4)} ETH.`,
+          },
+          400
+        );
+      }
+      txPayload = {
+        to: recipientAddress,
+        value: amountWei,
+        data: "0x",
+      };
+    }
+
+    let txHash = null;
+    let userOpHash = null;
+
+    if (process.env.CANDIDE_BUNDLER_URL) {
+      const res = await executeCandideGaslessTx({
+        user,
+        transactions: [txPayload],
+        rpcUrl,
+      });
+      txHash = res.txHash;
+      userOpHash = res.userOpHash || null;
+    } else {
+      const sponsorKey = process.env.PLATFORM_SPONSOR_PRIVATE_KEY || process.env.DEPLOY_PRIVATE_KEY;
+      if (!sponsorKey || !user.encryptedSignerKey) {
+        return c.json({ error: "Candide Paymaster or Sponsor Relayer is not configured." }, 500);
+      }
+      const ownerPriv = decryptSignerKey(user.encryptedSignerKey);
+      const ownerWallet = new ethers.Wallet(ownerPriv, provider);
+      const sponsorWallet = new ethers.Wallet(sponsorKey, provider);
+      const ethBal = await provider.getBalance(ownerWallet.address);
+      if (ethBal < ethers.parseEther("0.0001")) {
+        const gasTx = await sponsorWallet.sendTransaction({
+          to: ownerWallet.address,
+          value: ethers.parseEther("0.0002"),
+        });
+        await gasTx.wait(1);
+      }
+      const tx = await ownerWallet.sendTransaction({
+        to: txPayload.to,
+        value: txPayload.value,
+        data: txPayload.data,
+      });
+      const rec = await tx.wait(1);
+      txHash = rec?.hash || tx.hash;
+    }
+
+    return c.json({
+      success: true,
+      txHash,
+      userOpHash,
+      asset: normalizedAsset,
+      amount: numericAmount,
+      recipientAddress,
+      smartWalletAddress: smartAddr,
+      gasSponsored: true,
+      explorerUrl: txHash ? `${activeNet?.explorerUrl || "https://sepolia.arbiscan.io"}/tx/${txHash}` : null,
+    });
+  } catch (err) {
+    console.error("[Wallet Send Error]:", err);
+    return c.json({ error: err.shortMessage || err.message || "Gasless transfer failed." }, 400);
+  }
+});
+
 /** POST /api/enrollments/:id/complete-and-release — Complete mentorship, release escrow, and generate on-chain certificate */
 app.post("/enrollments/:id/complete-and-release", authMiddleware, async (c) => {
   const enrollmentId = c.req.param("id");

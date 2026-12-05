@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/context/AuthContext";
 import { useWalletBalances } from "../../../src/hooks/useWalletBalances";
@@ -14,13 +15,90 @@ import {
   ArrowLeft,
   Droplets,
   ExternalLink,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Zap,
 } from "lucide-react";
 
 export default function DashboardWalletPage() {
   const { user, loading, activeRole, walletAddress } = useAuth();
   const resolvedWallet = walletAddress || user?.walletAddress || "";
-  const { usdcBalance, ethBalance, isLoading: isLoadingBalances } = useWalletBalances(resolvedWallet);
+  const {
+    usdcBalance,
+    ethBalance,
+    isLoading: isLoadingBalances,
+    refreshBalances,
+  } = useWalletBalances(resolvedWallet);
   const activeNet = getActiveNetwork();
+
+  const [asset, setAsset] = useState("USDC");
+  const [recipientAddress, setRecipientAddress] = useState("");
+  const [amount, setAmount] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [sendResult, setSendResult] = useState(null);
+
+  const handleSetMax = () => {
+    setSendError("");
+    if (asset === "USDC") {
+      setAmount(usdcBalance !== null ? String(usdcBalance) : "0");
+    } else {
+      setAmount(ethBalance !== null ? ethBalance.toFixed(6) : "0");
+    }
+  };
+
+  const handleSendTransfer = async (e) => {
+    e.preventDefault();
+    setSendError("");
+    setSendResult(null);
+
+    if (!recipientAddress.trim() || !/^0x[a-fA-F0-9]{40}$/.test(recipientAddress.trim())) {
+      setSendError("Please enter a valid Arbitrum wallet or exchange address (0x...).");
+      return;
+    }
+
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setSendError("Please enter a valid amount greater than 0.");
+      return;
+    }
+
+    setSending(true);
+    try {
+      const token =
+        typeof window !== "undefined"
+          ? localStorage.getItem("tl_jwt") || localStorage.getItem("tl_token")
+          : null;
+
+      const res = await fetch("/api/wallet/send", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          recipientAddress: recipientAddress.trim(),
+          amount: numericAmount,
+          asset,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Transfer failed.");
+      }
+
+      setSendResult(data);
+      setAmount("");
+      refreshBalances();
+    } catch (err) {
+      setSendError(err.message || "Failed to execute gasless transfer.");
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -83,7 +161,7 @@ export default function DashboardWalletPage() {
               <span>Wallet & Transaction History</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Manage your gasless ERC-4337 Smart Escrow Wallet, live balances, and Arbitrum settlement records.
+              Manage your gasless ERC-4337 Smart Escrow Wallet, transfer funds to external wallets or exchanges, and audit Arbitrum settlements.
             </p>
           </div>
 
@@ -192,6 +270,150 @@ export default function DashboardWalletPage() {
               Funds release strictly upon mutual milestone sign-off
             </p>
           </div>
+        </div>
+
+        {/* Send / Withdraw to External Wallet or Exchange (Gasless) */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border-2 border-purple-100 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <h2 className="text-lg font-black text-slate-950 flex items-center gap-2">
+                <Send size={18} className="text-purple-600" />
+                <span>Send to External Wallet or Exchange</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Transfer USDC or ETH from your Smart Wallet to any Arbitrum wallet or exchange deposit address.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0">
+              <Zap size={13} className="text-emerald-600" />
+              <span>Gas Fee: 0 ETH (Sponsored)</span>
+            </div>
+          </div>
+
+          <form onSubmit={handleSendTransfer} className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+              {/* Asset Selector */}
+              <div className="md:col-span-3">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Asset
+                </label>
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                  {["USDC", "ETH"].map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => {
+                        setAsset(item);
+                        setSendError("");
+                      }}
+                      className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        asset === item
+                          ? "bg-white text-purple-700 shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Recipient Address */}
+              <div className="md:col-span-6">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Recipient Wallet or Exchange Address ({activeNet?.shortName || "Arbitrum"})
+                </label>
+                <input
+                  type="text"
+                  value={recipientAddress}
+                  onChange={(e) => setRecipientAddress(e.target.value)}
+                  placeholder="0x..."
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-500 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
+                />
+              </div>
+
+              {/* Amount + Max */}
+              <div className="md:col-span-3">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-700">
+                    Amount ({asset})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleSetMax}
+                    className="text-[11px] font-bold text-purple-600 hover:text-purple-800 cursor-pointer"
+                  >
+                    Max
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder={asset === "USDC" ? "0.00" : "0.0000"}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-500 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
+                />
+              </div>
+            </div>
+
+            {sendError && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle size={15} className="text-rose-600 shrink-0" />
+                <span>{sendError}</span>
+              </div>
+            )}
+
+            {sendResult && (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 font-semibold">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                  <span>
+                    Sent {sendResult.amount} {sendResult.asset} to{" "}
+                    <span className="font-mono">
+                      {sendResult.recipientAddress.slice(0, 6)}...{sendResult.recipientAddress.slice(-4)}
+                    </span>{" "}
+                    with 0 ETH gas fee.
+                  </span>
+                </div>
+                {sendResult.explorerUrl && (
+                  <a
+                    href={sendResult.explorerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-emerald-800 hover:text-emerald-950 font-bold underline shrink-0"
+                  >
+                    <span>View on Arbiscan</span>
+                    <ExternalLink size={12} />
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-slate-500">
+                Network gas fee is automatically sponsored via Candide ERC-4337 Paymaster. Make sure the recipient supports {activeNet?.name || "Arbitrum Sepolia"}.
+              </p>
+              <button
+                type="submit"
+                disabled={sending || !resolvedWallet}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-all shadow-sm cursor-pointer shrink-0"
+              >
+                {sending ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Sending Gaslessly...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send size={15} />
+                    <span>Send {asset} Gaslessly</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
         </div>
 
         {/* Full Transaction History & Settlement Audit */}
