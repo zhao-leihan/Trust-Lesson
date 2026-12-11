@@ -7,6 +7,8 @@ import { useAuth } from "../../../src/context/AuthContext";
 import { useWalletBalances } from "../../../src/hooks/useWalletBalances";
 import { getActiveNetwork } from "../../../lib/networkConfig";
 import TransactionHistorySection from "../../../src/components/TransactionHistorySection";
+import Footer from "../../../src/components/Footer";
+import { ArbitrumIcon } from "../../../src/components/CurrencyBadge";
 import {
   Wallet,
   ShieldCheck,
@@ -32,6 +34,7 @@ export default function DashboardWalletPage() {
   const resolvedWallet = walletAddress || user?.walletAddress || "";
   const {
     usdcBalance,
+    usdtBalance,
     ethBalance,
     isLoading: isLoadingBalances,
     refreshBalances,
@@ -39,6 +42,12 @@ export default function DashboardWalletPage() {
   const activeNet = getActiveNetwork();
 
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [isCardFlipped, setIsCardFlipped] = useState(false);
+
+  const totalStableBalance =
+    usdcBalance !== null || usdtBalance !== null
+      ? Number(usdcBalance || 0) + Number(usdtBalance || 0)
+      : null;
 
   // Transfer state
   const [asset, setAsset] = useState("USDC");
@@ -353,6 +362,7 @@ export default function DashboardWalletPage() {
     : "Not Provisioned";
 
   return (
+    <>
     <div className="min-h-screen bg-slate-50 pt-24 pb-20 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Page Header */}
@@ -409,93 +419,183 @@ export default function DashboardWalletPage() {
           </div>
         )}
 
-        {/* Top Row: Virtual Monster Smart Wallet Card + Compact Monochrome Summary */}
+        {/* Top Row: Flippable Virtual Monster Smart Wallet Card + Compact Monochrome Summary */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Virtual Smart Wallet Card */}
-          <motion.div
-            whileHover={{ y: -2 }}
-            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-7 relative rounded-3xl overflow-hidden shadow-lg border border-purple-900/40 min-h-[250px] sm:min-h-[280px] flex flex-col justify-between p-6 sm:p-8 text-white bg-gradient-to-br from-[#1e1b4b] via-[#312e81] to-[#4c1d95]"
+          {/* 3D Flippable Virtual Smart Wallet Card */}
+          <div
+            className="lg:col-span-7 min-h-[260px] sm:min-h-[285px] cursor-pointer"
+            style={{ perspective: "1200px" }}
+            onClick={() => setIsCardFlipped((prev) => !prev)}
+            title="Click card to flip and view USDC / USDT breakdown"
           >
-            {/* Generated Monster Card Artwork Background */}
-            <img
-              src="/wallet-card-bg.jpg"
-              alt="Trust Lesson Smart Wallet Card"
-              className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none select-none"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#1e1b4b]/90 via-[#1e1b4b]/55 to-transparent pointer-events-none" />
+            <motion.div
+              animate={{ rotateY: isCardFlipped ? 180 : 0 }}
+              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+              style={{ transformStyle: "preserve-3d" }}
+              className="relative w-full h-full min-h-[260px] sm:min-h-[285px]"
+            >
+              {/* FRONT FACE */}
+              <div
+                style={{ backfaceVisibility: "hidden" }}
+                className="absolute inset-0 rounded-3xl overflow-hidden shadow-lg border border-purple-900/40 flex flex-col justify-between p-6 sm:p-8 text-white bg-gradient-to-br from-[#1e1b4b] via-[#312e81] to-[#4c1d95]"
+              >
+                <img
+                  src="/wallet-card-bg.jpg"
+                  alt="Trust Lesson Smart Wallet Card"
+                  className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none select-none"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#1e1b4b]/90 via-[#1e1b4b]/55 to-transparent pointer-events-none" />
 
-            {/* Top Card Header */}
-            <div className="relative z-10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-6 rounded-md bg-white/20 border border-white/30 backdrop-blur-sm" />
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-purple-200 block">
-                    Trust Lesson
+                {/* Top Card Header: White Trust Lesson Logo (no container) + Arbitrum Logo (no container) */}
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src="/logo-white.svg"
+                      alt="Trust Lesson"
+                      className="h-7 w-auto object-contain select-none"
+                    />
+                    <span className="text-xs font-extrabold tracking-wide text-white/95">
+                      Smart Escrow Wallet
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {security.walletFrozen && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                        Frozen
+                      </span>
+                    )}
+                    <ArbitrumIcon size={24} />
+                  </div>
+                </div>
+
+                {/* Total Combined Balance (USDC + USDT) */}
+                <div className="relative z-10 my-4 max-w-[65%]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200 block">
+                    Total Balance (USDC + USDT)
                   </span>
-                  <span className="text-xs font-extrabold tracking-wide text-white">
-                    Smart Escrow Wallet
+                  <p className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-white mt-1">
+                    {isLoadingBalances && totalStableBalance === null
+                      ? "..."
+                      : totalStableBalance !== null
+                      ? `$${totalStableBalance.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : "$0.00"}
+                  </p>
+                  <span className="text-xs font-mono text-purple-200/90 mt-1.5 block">
+                    Gas Reserve:{" "}
+                    {isLoadingBalances && ethBalance === null
+                      ? "..."
+                      : ethBalance !== null
+                      ? `${ethBalance.toFixed(4)} ETH`
+                      : "0.0000 ETH"}{" "}
+                    (Sponsored)
+                  </span>
+                </div>
+
+                {/* Bottom Card Footer: Address + Flip Hint */}
+                <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap">
+                  <div
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur-sm"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="font-mono text-xs text-white tracking-wide">{shortAddr}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyAddress}
+                      className="text-purple-200 hover:text-white transition-colors cursor-pointer"
+                      title="Copy Smart Wallet Address"
+                    >
+                      {copiedAddr ? <CheckCircle2 size={13} className="text-white" /> : <Copy size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={refreshBalances}
+                      disabled={isLoadingBalances}
+                      className="text-purple-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                      title="Refresh Balances"
+                    >
+                      <RefreshCw size={13} className={isLoadingBalances ? "animate-spin" : ""} />
+                    </button>
+                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-purple-200 inline-flex items-center gap-1.5">
+                    <RotateCcw size={11} />
+                    Click to view USDC / USDT
                   </span>
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full bg-white/15 border border-white/25 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-white">
-                {security.walletFrozen ? "Frozen" : activeNet?.name || "Arbitrum Sepolia"}
-              </span>
-            </div>
 
-            {/* Balance Section */}
-            <div className="relative z-10 my-5 max-w-[65%]">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200 block">
-                Available Balance
-              </span>
-              <p className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-white mt-1">
-                {isLoadingBalances && usdcBalance === null
-                  ? "..."
-                  : usdcBalance !== null
-                  ? `${usdcBalance.toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })} USDC`
-                  : "0.00 USDC"}
-              </p>
-              <span className="text-xs font-mono text-purple-200/90 mt-1.5 block">
-                Gas Reserve:{" "}
-                {isLoadingBalances && ethBalance === null
-                  ? "..."
-                  : ethBalance !== null
-                  ? `${ethBalance.toFixed(4)} ETH`
-                  : "0.0000 ETH"}{" "}
-                (Sponsored)
-              </span>
-            </div>
+              {/* BACK FACE: Individual USDC & USDT Breakdown */}
+              <div
+                style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}
+                className="absolute inset-0 rounded-3xl overflow-hidden shadow-lg border border-purple-900/40 flex flex-col justify-between p-6 sm:p-8 text-white bg-gradient-to-br from-[#2e1065] via-[#3b0764] to-[#1e1b4b]"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src="/logo-white.svg"
+                      alt="Trust Lesson"
+                      className="h-6 w-auto object-contain select-none"
+                    />
+                    <span className="text-xs font-extrabold tracking-wide text-purple-100 uppercase">
+                      Asset Breakdown
+                    </span>
+                  </div>
+                  <ArbitrumIcon size={22} />
+                </div>
 
-            {/* Bottom Card Footer: Address + Actions */}
-            <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur-sm">
-                <span className="font-mono text-xs text-white tracking-wide">{shortAddr}</span>
-                <button
-                  type="button"
-                  onClick={handleCopyAddress}
-                  className="text-purple-200 hover:text-white transition-colors cursor-pointer"
-                  title="Copy Smart Wallet Address"
-                >
-                  {copiedAddr ? <CheckCircle2 size={13} className="text-white" /> : <Copy size={13} />}
-                </button>
-                <button
-                  type="button"
-                  onClick={refreshBalances}
-                  disabled={isLoadingBalances}
-                  className="text-purple-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                  title="Refresh Balances"
-                >
-                  <RefreshCw size={13} className={isLoadingBalances ? "animate-spin" : ""} />
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4">
+                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
+                      USDC Balance
+                    </span>
+                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
+                      {isLoadingBalances && usdcBalance === null
+                        ? "..."
+                        : `${Number(usdcBalance || 0).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
+                      USDT Balance
+                    </span>
+                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
+                      {isLoadingBalances && usdtBalance === null
+                        ? "..."
+                        : `${Number(usdtBalance || 0).toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
+                      Gas (ETH)
+                    </span>
+                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
+                      {isLoadingBalances && ethBalance === null
+                        ? "..."
+                        : `${Number(ethBalance || 0).toFixed(4)}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <span className="font-mono text-[11px] text-purple-200 break-all">
+                    {resolvedWallet || "Not Provisioned"}
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-purple-200 inline-flex items-center gap-1.5 shrink-0">
+                    <RotateCcw size={11} />
+                    Click to flip back
+                  </span>
+                </div>
               </div>
-              <span className="text-[10px] font-semibold uppercase tracking-widest text-purple-200">
-                ERC-4337 Account Abstraction
-              </span>
-            </div>
-          </motion.div>
+            </motion.div>
+          </div>
 
           {/* Right Column: Monochrome Metric List Card */}
           <div className="lg:col-span-5 bg-white rounded-3xl border border-purple-100 shadow-xs p-6 flex flex-col justify-between gap-4">
@@ -902,5 +1002,7 @@ export default function DashboardWalletPage() {
         />
       </div>
     </div>
+    <Footer />
+    </>
   );
 }

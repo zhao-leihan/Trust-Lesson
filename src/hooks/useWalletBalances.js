@@ -6,6 +6,7 @@ import { getActiveNetwork } from "../../lib/networkConfig";
 
 export function useWalletBalances(targetAddress) {
   const [usdcBalance, setUsdcBalance] = useState(null);
+  const [usdtBalance, setUsdtBalance] = useState(null);
   const [ethBalance, setEthBalance] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -13,6 +14,7 @@ export function useWalletBalances(targetAddress) {
   const fetchBalances = useCallback(async () => {
     if (!targetAddress || !ethers.isAddress(targetAddress)) {
       setUsdcBalance(null);
+      setUsdtBalance(null);
       setEthBalance(null);
       return;
     }
@@ -26,15 +28,23 @@ export function useWalletBalances(targetAddress) {
       const provider = new ethers.JsonRpcProvider(rpcUrl);
 
       const usdcAddress = activeNet.contracts.usdc || process.env.NEXT_PUBLIC_USDC_ADDRESS;
+      const usdtAddress = activeNet.contracts.usdt || "";
       const ERC20_ABI = ["function balanceOf(address owner) view returns (uint256)"];
 
       const usdcContract = new ethers.Contract(usdcAddress, ERC20_ABI, provider);
+      const usdtContract =
+        usdtAddress && ethers.isAddress(usdtAddress)
+          ? new ethers.Contract(usdtAddress, ERC20_ABI, provider)
+          : null;
 
-      const [rawUsdc, rawEth] = await Promise.all([
+      const [rawUsdc, rawUsdt, rawEth] = await Promise.all([
         usdcContract.balanceOf(targetAddress).catch((err) => {
           console.warn("[useWalletBalances] Error fetching USDC balanceOf:", err);
           return 0n;
         }),
+        usdtContract
+          ? usdtContract.balanceOf(targetAddress).catch(() => 0n)
+          : Promise.resolve(0n),
         provider.getBalance(targetAddress).catch((err) => {
           console.warn("[useWalletBalances] Error fetching ETH balance:", err);
           return 0n;
@@ -42,9 +52,11 @@ export function useWalletBalances(targetAddress) {
       ]);
 
       const formattedUsdc = Number(rawUsdc) / 1e6;
+      const formattedUsdt = Number(rawUsdt) / 1e6;
       const formattedEth = Number(ethers.formatEther(rawEth));
 
       setUsdcBalance(formattedUsdc);
+      setUsdtBalance(formattedUsdt);
       setEthBalance(formattedEth);
     } catch (err) {
       console.warn("[useWalletBalances] Failed to fetch balances:", err);
@@ -60,6 +72,7 @@ export function useWalletBalances(targetAddress) {
 
   return {
     usdcBalance,
+    usdtBalance,
     ethBalance,
     isLoading,
     error,

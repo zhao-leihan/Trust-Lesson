@@ -7,7 +7,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { LogOut, ArrowRight, Menu, X, LayoutDashboard, MessageSquare, Bell } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/Avatar";
-import WalletConnectCard from "./WalletConnectCard";
 
 const DEFAULT_NAV_LINKS = [
   { to: "/", label: "Home" },
@@ -269,8 +268,6 @@ export default function Navbar() {
         <div className="hidden md:flex items-center gap-3">
           {user ? (
             <div className="flex items-center gap-3">
-              <WalletConnectCard compact dark={isWhiteTheme} />
-
               {/* Role Switcher Pill (Admin: 3 modes, Mentor: 2 modes) */}
               {(isAdmin || isMentorUser) && (
                 <div
@@ -563,10 +560,6 @@ export default function Navbar() {
                     <span>Profile</span>
                   </Link>
                 </div>
-              </div>
-
-              <div className="flex items-center">
-                <WalletConnectCard compact dark={isWhiteTheme} />
               </div>
 
               {/* Mobile Role Switcher (Admin: 3 modes, Mentor: 2 modes) */}

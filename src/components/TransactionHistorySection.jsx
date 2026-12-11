@@ -143,8 +143,8 @@ export default function TransactionHistorySection({
         </div>
 
         {/* Disbursed / Selesai Cair Card */}
-        <div className="bg-white border-2 border-emerald-100 rounded-3xl p-5 shadow-xs hover:border-emerald-300 transition-all">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-2.5">
+        <div className="bg-white border-2 border-purple-100 rounded-3xl p-5 shadow-xs hover:border-purple-300 transition-all">
+          <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center mb-2.5">
             <CheckCircle2 size={20} />
           </div>
           <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wider">
@@ -154,18 +154,18 @@ export default function TransactionHistorySection({
               ? "Net Earnings Cleared (90%)"
               : "Disbursed Payouts (90%)"}
           </p>
-          <p className="text-emerald-700 font-black text-2xl mt-1 tracking-tight">
+          <p className="text-slate-950 font-black text-2xl mt-1 tracking-tight">
             ${recap.totalDisbursed?.toLocaleString(undefined, { minimumFractionDigits: 2 })} USDC
           </p>
-          <p className="text-emerald-600 text-[11px] mt-1 font-semibold flex items-center gap-1">
+          <p className="text-purple-700 text-[11px] mt-1 font-semibold flex items-center gap-1">
             <CheckCircle2 size={12} />
             <span>Successfully cleared to mentor wallets ({recap.disbursedCount} txs)</span>
           </p>
         </div>
 
         {/* Held in Escrow Card */}
-        <div className="bg-white border-2 border-amber-100 rounded-3xl p-5 shadow-xs hover:border-amber-300 transition-all">
-          <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-2.5">
+        <div className="bg-white border-2 border-purple-100 rounded-3xl p-5 shadow-xs hover:border-purple-300 transition-all">
+          <div className="w-10 h-10 rounded-2xl bg-purple-50 text-purple-700 flex items-center justify-center mb-2.5">
             <Lock size={20} />
           </div>
           <p className="text-slate-500 text-[11px] font-bold uppercase tracking-wider">
@@ -178,7 +178,7 @@ export default function TransactionHistorySection({
           <p className="text-slate-950 font-black text-2xl mt-1 tracking-tight">
             ${recap.totalInEscrow?.toLocaleString(undefined, { minimumFractionDigits: 2 })} USDC
           </p>
-          <p className="text-amber-700 text-[11px] mt-1 font-semibold">
+          <p className="text-purple-700 text-[11px] mt-1 font-semibold">
             Locked in smart contract vault ({recap.pendingCount} active)
           </p>
         </div>
