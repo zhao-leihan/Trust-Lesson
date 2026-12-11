@@ -8,7 +8,7 @@ import { useWalletBalances } from "../../../src/hooks/useWalletBalances";
 import { getActiveNetwork } from "../../../lib/networkConfig";
 import TransactionHistorySection from "../../../src/components/TransactionHistorySection";
 import Footer from "../../../src/components/Footer";
-import { ArbitrumIcon } from "../../../src/components/CurrencyBadge";
+import { ArbitrumIcon, UsdcIcon, UsdtIcon } from "../../../src/components/CurrencyBadge";
 import {
   Wallet,
   ShieldCheck,
@@ -450,13 +450,10 @@ export default function DashboardWalletPage() {
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <img
-                      src="/logo-white.svg"
+                      src="/logo-full-white.webp"
                       alt="Trust Lesson"
                       className="h-7 w-auto object-contain select-none"
                     />
-                    <span className="text-xs font-extrabold tracking-wide text-white/95">
-                      Smart Escrow Wallet
-                    </span>
                   </div>
                   <div className="flex items-center gap-2">
                     {security.walletFrozen && (
@@ -534,23 +531,23 @@ export default function DashboardWalletPage() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <img
-                      src="/logo-white.svg"
+                      src="/logo-full-white.webp"
                       alt="Trust Lesson"
                       className="h-6 w-auto object-contain select-none"
                     />
-                    <span className="text-xs font-extrabold tracking-wide text-purple-100 uppercase">
-                      Asset Breakdown
-                    </span>
                   </div>
                   <ArbitrumIcon size={22} />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4">
-                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
-                      USDC Balance
-                    </span>
-                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 my-4">
+                  <div className="p-4 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+                    <div className="flex items-center gap-2">
+                      <UsdcIcon size={20} />
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-100">
+                        USDC
+                      </span>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black font-mono text-white mt-2">
                       {isLoadingBalances && usdcBalance === null
                         ? "..."
                         : `${Number(usdcBalance || 0).toLocaleString(undefined, {
@@ -559,27 +556,20 @@ export default function DashboardWalletPage() {
                           })}`}
                     </p>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
-                      USDT Balance
-                    </span>
-                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
+                  <div className="p-4 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
+                    <div className="flex items-center gap-2">
+                      <UsdtIcon size={20} />
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-100">
+                        USDT
+                      </span>
+                    </div>
+                    <p className="text-xl sm:text-2xl font-black font-mono text-white mt-2">
                       {isLoadingBalances && usdtBalance === null
                         ? "..."
                         : `${Number(usdtBalance || 0).toLocaleString(undefined, {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}`}
-                    </p>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-sm">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-200 block">
-                      Gas (ETH)
-                    </span>
-                    <p className="text-lg sm:text-xl font-black font-mono text-white mt-1">
-                      {isLoadingBalances && ethBalance === null
-                        ? "..."
-                        : `${Number(ethBalance || 0).toFixed(4)}`}
                     </p>
                   </div>
                 </div>
