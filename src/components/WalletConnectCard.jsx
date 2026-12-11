@@ -112,66 +112,51 @@ export default function WalletConnectCard({ compact = false, dark = false }) {
   return (
     <>
       {compact ? (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center shrink-0">
           {walletAddress ? (
             <div
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-semibold transition-all ${
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                 dark
-                  ? "bg-white/10 border-white/20 text-white backdrop-blur-md"
-                  : "bg-purple-50 border-purple-200 text-purple-900"
+                  ? "bg-white/10 border-white/20 text-white backdrop-blur-md hover:bg-white/15"
+                  : "bg-slate-900 border-slate-800 text-white hover:bg-slate-800"
               }`}
               title={`Smart Escrow Wallet (${activeNet?.name || "Arbitrum Sepolia"}): ${walletAddress}`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span className="font-mono text-[11px]">{shortAddr}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-white/80 shrink-0" />
+              <span className="font-mono text-[11px] tracking-tight whitespace-nowrap">
+                {shortAddr}
+              </span>
               {usdcBalance !== null && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold font-mono ${
-                    dark
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
-                      : "bg-emerald-100/80 text-emerald-800"
-                  }`}
-                  title="Spendable USDC"
-                >
-                  {usdcBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC
-                </span>
-              )}
-              {ethBalance !== null && (
-                <span
-                  className={`hidden xl:inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md font-bold font-mono ${
-                    dark
-                      ? "bg-purple-500/20 text-purple-200 border border-purple-400/30"
-                      : "bg-purple-100/80 text-purple-800"
-                  }`}
-                  title="Gas (ETH)"
-                >
-                  {ethBalance.toFixed(4)} ETH
-                </span>
+                <>
+                  <span className="w-px h-3 bg-white/20 shrink-0" />
+                  <span
+                    className="text-[11px] font-bold font-mono text-white whitespace-nowrap"
+                    title="Spendable USDC"
+                  >
+                    {usdcBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })} USDC
+                  </span>
+                </>
               )}
               <button
                 onClick={refreshBalances}
                 disabled={isLoading}
-                className={`p-0.5 rounded transition-colors cursor-pointer disabled:opacity-50 ${
-                  dark ? "text-slate-300 hover:text-white" : "text-purple-500 hover:text-purple-800"
-                }`}
+                className="p-0.5 rounded-full text-white/70 hover:text-white transition-colors cursor-pointer disabled:opacity-40 shrink-0"
                 title="Refresh Balances"
               >
                 <RefreshCw size={12} className={isLoading ? "animate-spin" : ""} />
               </button>
               <button
                 onClick={handleCopy}
-                className={`p-0.5 rounded transition-colors cursor-pointer ${
-                  dark ? "text-slate-300 hover:text-white" : "text-purple-500 hover:text-purple-800"
-                }`}
+                className="p-0.5 rounded-full text-white/70 hover:text-white transition-colors cursor-pointer shrink-0"
                 title="Copy Smart Wallet Address"
               >
-                {copied ? <CheckCircle2 size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                {copied ? <CheckCircle2 size={12} className="text-white" /> : <Copy size={12} />}
               </button>
             </div>
           ) : (
             <button
               onClick={handleOpenModal}
-              className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
             >
               <Wallet size={13} />
               <span>Connect Wallet</span>

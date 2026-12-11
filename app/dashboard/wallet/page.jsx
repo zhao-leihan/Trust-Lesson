@@ -2,16 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import { useAuth } from "../../../src/context/AuthContext";
 import { useWalletBalances } from "../../../src/hooks/useWalletBalances";
 import { getActiveNetwork } from "../../../lib/networkConfig";
-import WalletConnectCard from "../../../src/components/WalletConnectCard";
 import TransactionHistorySection from "../../../src/components/TransactionHistorySection";
 import {
   Wallet,
-  Fuel,
   ShieldCheck,
-  Coins,
   ArrowLeft,
   Droplets,
   ExternalLink,
@@ -25,6 +23,8 @@ import {
   KeyRound,
   ShieldAlert,
   RotateCcw,
+  Copy,
+  RefreshCw,
 } from "lucide-react";
 
 export default function DashboardWalletPage() {
@@ -37,6 +37,8 @@ export default function DashboardWalletPage() {
     refreshBalances,
   } = useWalletBalances(resolvedWallet);
   const activeNet = getActiveNetwork();
+
+  const [copiedAddr, setCopiedAddr] = useState(false);
 
   // Transfer state
   const [asset, setAsset] = useState("USDC");
@@ -110,6 +112,13 @@ export default function DashboardWalletPage() {
       fetchSecurity();
     }
   }, [user, fetchSecurity]);
+
+  const handleCopyAddress = () => {
+    if (!resolvedWallet) return;
+    navigator.clipboard.writeText(resolvedWallet);
+    setCopiedAddr(true);
+    setTimeout(() => setCopiedAddr(false), 2000);
+  };
 
   const handleSetMax = () => {
     setSendError("");
@@ -307,13 +316,8 @@ export default function DashboardWalletPage() {
       <div className="min-h-screen bg-slate-50 pt-28 pb-16 px-4 sm:px-6 lg:px-8">
         <div className="max-w-6xl mx-auto animate-pulse space-y-6">
           <div className="h-10 w-64 bg-slate-200 rounded-2xl" />
-          <div className="h-28 bg-white rounded-3xl border border-slate-200" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-32 bg-white rounded-2xl border border-slate-200" />
-            ))}
-          </div>
-          <div className="h-96 bg-white rounded-3xl border border-slate-200" />
+          <div className="h-64 bg-slate-200 rounded-3xl" />
+          <div className="h-80 bg-white rounded-3xl border border-slate-200" />
         </div>
       </div>
     );
@@ -332,7 +336,7 @@ export default function DashboardWalletPage() {
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold transition-all"
+            className="inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-sm font-bold transition-all"
           >
             Go to Login
           </Link>
@@ -344,6 +348,9 @@ export default function DashboardWalletPage() {
   const effectiveRole =
     activeRole === "mentor" ? "mentor" : activeRole === "admin" ? "admin" : "learner";
   const explorerBase = activeNet?.explorerUrl || "https://sepolia.arbiscan.io";
+  const shortAddr = resolvedWallet
+    ? `${resolvedWallet.slice(0, 8)}...${resolvedWallet.slice(-6)}`
+    : "Not Provisioned";
 
   return (
     <div className="min-h-screen bg-slate-50 pt-24 pb-20 px-4 sm:px-6 lg:px-8">
@@ -359,18 +366,18 @@ export default function DashboardWalletPage() {
               <span>Back to Dashboard</span>
             </Link>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight flex items-center gap-2.5">
-              <Wallet size={26} className="text-purple-600" />
+              <Wallet size={26} className="text-purple-700" />
               <span>Wallet & Transaction History</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Manage your gasless ERC-4337 Smart Escrow Wallet, transfer funds, protect against account theft, and audit settlements.
+              Gasless ERC-4337 Smart Wallet, external transfers, anti-theft protection, and settlement audit.
             </p>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             <Link
               href="/faucet"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold transition-all"
             >
               <Droplets size={14} />
               <span>USDC Faucet</span>
@@ -380,7 +387,7 @@ export default function DashboardWalletPage() {
                 href={`${explorerBase}/address/${resolvedWallet}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-all"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-purple-50 text-slate-700 hover:text-purple-700 border border-slate-200 text-xs font-bold transition-all"
               >
                 <span>View on Arbiscan</span>
                 <ExternalLink size={13} />
@@ -391,133 +398,165 @@ export default function DashboardWalletPage() {
 
         {/* Frozen Alert Banner */}
         {security.walletFrozen && (
-          <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 text-rose-900">
-              <ShieldAlert size={20} className="text-rose-600 shrink-0" />
-              <div className="text-xs sm:text-sm">
-                <strong className="block font-extrabold">Smart Wallet Frozen</strong>
-                <span>All outgoing transfers and escrow funding are locked. Unfreeze below or run Recovery Sweep.</span>
-              </div>
+          <div className="p-4 rounded-2xl bg-purple-950 text-white border border-purple-800 flex items-center gap-3">
+            <ShieldAlert size={20} className="text-purple-200 shrink-0" />
+            <div className="text-xs sm:text-sm">
+              <strong className="block font-extrabold">Smart Wallet Frozen</strong>
+              <span className="text-purple-200">
+                Outgoing transfers and escrow spending are locked. Unfreeze below or run Recovery Sweep.
+              </span>
             </div>
           </div>
         )}
 
-        {/* Full Smart Escrow Wallet Card */}
-        <WalletConnectCard />
+        {/* Top Row: Virtual Monster Smart Wallet Card + Compact Monochrome Summary */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Virtual Smart Wallet Card */}
+          <motion.div
+            whileHover={{ y: -2 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="lg:col-span-7 relative rounded-3xl overflow-hidden shadow-lg border border-purple-900/40 min-h-[250px] sm:min-h-[280px] flex flex-col justify-between p-6 sm:p-8 text-white bg-gradient-to-br from-[#1e1b4b] via-[#312e81] to-[#4c1d95]"
+          >
+            {/* Generated Monster Card Artwork Background */}
+            <img
+              src="/wallet-card-bg.jpg"
+              alt="Trust Lesson Smart Wallet Card"
+              className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none select-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#1e1b4b]/90 via-[#1e1b4b]/55 to-transparent pointer-events-none" />
 
-        {/* Live Balance & Protocol Summary Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/40 to-white border border-emerald-100/90 shadow-2xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-emerald-900/70 text-xs font-bold uppercase tracking-wider">
-                Available USDC
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold flex items-center gap-1">
-                <Coins size={10} /> Spendable
+            {/* Top Card Header */}
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-6 rounded-md bg-white/20 border border-white/30 backdrop-blur-sm" />
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-purple-200 block">
+                    Trust Lesson
+                  </span>
+                  <span className="text-xs font-extrabold tracking-wide text-white">
+                    Smart Escrow Wallet
+                  </span>
+                </div>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-white/15 border border-white/25 backdrop-blur-sm text-[10px] font-bold uppercase tracking-wider text-white">
+                {security.walletFrozen ? "Frozen" : activeNet?.name || "Arbitrum Sepolia"}
               </span>
             </div>
-            <p className="text-emerald-950 font-black text-2xl sm:text-3xl font-mono tracking-tight">
-              {isLoadingBalances && usdcBalance === null
-                ? "..."
-                : usdcBalance !== null
-                ? `$${usdcBalance.toLocaleString(undefined, {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}`
-                : "$0.00"}
-            </p>
-            <p className="text-emerald-700 text-[11px] mt-1.5 font-medium">
-              Ready for milestone escrow funding & payouts
-            </p>
-          </div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-sky-50 via-blue-50/40 to-white border border-sky-100/90 shadow-2xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sky-900/70 text-xs font-bold uppercase tracking-wider">
-                Gas Reserve
+            {/* Balance Section */}
+            <div className="relative z-10 my-5 max-w-[65%]">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200 block">
+                Available Balance
               </span>
-              <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-bold flex items-center gap-1">
-                <Fuel size={10} /> Arbitrum ETH
+              <p className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-white mt-1">
+                {isLoadingBalances && usdcBalance === null
+                  ? "..."
+                  : usdcBalance !== null
+                  ? `${usdcBalance.toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })} USDC`
+                  : "0.00 USDC"}
+              </p>
+              <span className="text-xs font-mono text-purple-200/90 mt-1.5 block">
+                Gas Reserve:{" "}
+                {isLoadingBalances && ethBalance === null
+                  ? "..."
+                  : ethBalance !== null
+                  ? `${ethBalance.toFixed(4)} ETH`
+                  : "0.0000 ETH"}{" "}
+                (Sponsored)
               </span>
             </div>
-            <p className="text-sky-950 font-black text-2xl sm:text-3xl font-mono tracking-tight">
-              {isLoadingBalances && ethBalance === null
-                ? "..."
-                : ethBalance !== null
-                ? `${ethBalance.toFixed(4)} ETH`
-                : "0.0000 ETH"}
-            </p>
-            <p className="text-sky-700 text-[11px] mt-1.5 font-medium">
-              Candide Paymaster sponsors gasless UserOperations
-            </p>
-          </div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-purple-50 to-indigo-50/60 border border-purple-100 shadow-2xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-purple-900/60 text-xs font-bold uppercase tracking-wider">
-                Settlement Layer
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-bold">
-                Active
+            {/* Bottom Card Footer: Address + Actions */}
+            <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 backdrop-blur-sm">
+                <span className="font-mono text-xs text-white tracking-wide">{shortAddr}</span>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="text-purple-200 hover:text-white transition-colors cursor-pointer"
+                  title="Copy Smart Wallet Address"
+                >
+                  {copiedAddr ? <CheckCircle2 size={13} className="text-white" /> : <Copy size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={refreshBalances}
+                  disabled={isLoadingBalances}
+                  className="text-purple-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                  title="Refresh Balances"
+                >
+                  <RefreshCw size={13} className={isLoadingBalances ? "animate-spin" : ""} />
+                </button>
+              </div>
+              <span className="text-[10px] font-semibold uppercase tracking-widest text-purple-200">
+                ERC-4337 Account Abstraction
               </span>
             </div>
-            <p className="text-purple-950 font-black text-2xl sm:text-3xl tracking-tight">
-              {activeNet?.name || "Arbitrum Sepolia"}
-            </p>
-            <p className="text-purple-700 text-[11px] mt-1.5 font-medium">
-              Chain ID {activeNet?.chainId || 421614} non-custodial escrow
-            </p>
-          </div>
+          </motion.div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-100 shadow-2xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-amber-900/60 text-xs font-bold uppercase tracking-wider">
-                Security Status
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 ${
-                  security.walletFrozen
-                    ? "bg-rose-100 text-rose-800"
-                    : "bg-emerald-100 text-emerald-800"
-                }`}
-              >
-                <ShieldCheck size={10} /> {security.walletFrozen ? "Frozen" : "Protected"}
+          {/* Right Column: Monochrome Metric List Card */}
+          <div className="lg:col-span-5 bg-white rounded-3xl border border-purple-100 shadow-xs p-6 flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h2 className="text-sm font-black text-slate-950 uppercase tracking-wider">
+                Wallet Overview
+              </h2>
+              <span className="text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-0.5 rounded-full">
+                {security.hasPin ? "PIN Active" : "No PIN"}
               </span>
             </div>
-            <p className="text-amber-950 font-black text-2xl sm:text-3xl tracking-tight">
-              {security.hasPin ? "PIN Active" : "No PIN Yet"}
-            </p>
-            <p className="text-amber-700 text-[11px] mt-1.5 font-medium">
-              Per-transfer cap: ${Number(security.dailyTransferLimitUsd || 500).toLocaleString()} USDC
-            </p>
+
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-slate-500 font-semibold">Network</span>
+                <span className="font-extrabold text-slate-900">
+                  {activeNet?.name || "Arbitrum Sepolia"} ({activeNet?.chainId || 421614})
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-slate-500 font-semibold">Gas Sponsorship</span>
+                <span className="font-extrabold text-purple-700">0 ETH (Candide Paymaster)</span>
+              </div>
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-slate-500 font-semibold">Per-Transfer Cap</span>
+                <span className="font-extrabold text-slate-900 font-mono">
+                  ${Number(security.dailyTransferLimitUsd || 500).toLocaleString()} USDC
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-slate-500 font-semibold">Security Status</span>
+                <span className="font-extrabold text-purple-700">
+                  {security.walletFrozen ? "Frozen" : "Protected"}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Send / Withdraw to External Wallet or Exchange (Gasless) */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border-2 border-purple-100 shadow-xs space-y-5">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-purple-100 shadow-xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h2 className="text-lg font-black text-slate-950 flex items-center gap-2">
-                <Send size={18} className="text-purple-600" />
+                <Send size={18} className="text-purple-700" />
                 <span>Send to External Wallet or Exchange</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Transfer USDC or ETH from your Smart Wallet to any Arbitrum wallet or exchange deposit address.
               </p>
             </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0">
-              <Zap size={13} className="text-emerald-600" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-800 text-xs font-bold shrink-0">
+              <Zap size={13} className="text-purple-700" />
               <span>Gas Fee: 0 ETH (Sponsored)</span>
             </div>
           </div>
 
           <form onSubmit={handleSendTransfer} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              {/* Asset Selector */}
               <div className="md:col-span-3">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Asset
-                </label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Asset</label>
                 <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
                   {["USDC", "ETH"].map((item) => (
                     <button
@@ -529,7 +568,7 @@ export default function DashboardWalletPage() {
                       }}
                       className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                         asset === item
-                          ? "bg-white text-purple-700 shadow-xs"
+                          ? "bg-purple-700 text-white shadow-xs"
                           : "text-slate-600 hover:text-slate-900"
                       }`}
                     >
@@ -539,7 +578,6 @@ export default function DashboardWalletPage() {
                 </div>
               </div>
 
-              {/* Recipient Address */}
               <div className={security.hasPin ? "md:col-span-4" : "md:col-span-6"}>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Recipient Wallet or Exchange Address ({activeNet?.shortName || "Arbitrum"})
@@ -549,20 +587,17 @@ export default function DashboardWalletPage() {
                   value={recipientAddress}
                   onChange={(e) => setRecipientAddress(e.target.value)}
                   placeholder="0x..."
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-500 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-600 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
                 />
               </div>
 
-              {/* Amount + Max */}
               <div className="md:col-span-3">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-slate-700">
-                    Amount ({asset})
-                  </label>
+                  <label className="text-xs font-bold text-slate-700">Amount ({asset})</label>
                   <button
                     type="button"
                     onClick={handleSetMax}
-                    className="text-[11px] font-bold text-purple-600 hover:text-purple-800 cursor-pointer"
+                    className="text-[11px] font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
                   >
                     Max
                   </button>
@@ -574,16 +609,13 @@ export default function DashboardWalletPage() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder={asset === "USDC" ? "0.00" : "0.0000"}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-500 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-600 focus:outline-none text-xs sm:text-sm font-mono text-slate-900"
                 />
               </div>
 
-              {/* Transfer PIN (if configured) */}
               {security.hasPin && (
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    6-Digit PIN
-                  </label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">6-Digit PIN</label>
                   <input
                     type="password"
                     inputMode="numeric"
@@ -591,23 +623,23 @@ export default function DashboardWalletPage() {
                     value={transferPin}
                     onChange={(e) => setTransferPin(e.target.value.replace(/\D/g, ""))}
                     placeholder="••••••"
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-500 focus:outline-none text-xs sm:text-sm font-mono text-slate-900 text-center tracking-widest"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-purple-600 focus:outline-none text-xs sm:text-sm font-mono text-slate-900 text-center tracking-widest"
                   />
                 </div>
               )}
             </div>
 
             {sendError && (
-              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                <AlertCircle size={15} className="text-rose-600 shrink-0" />
+              <div className="p-3.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold flex items-center gap-2">
+                <AlertCircle size={15} className="text-purple-300 shrink-0" />
                 <span>{sendError}</span>
               </div>
             )}
 
             {sendResult && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-purple-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 font-semibold">
-                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                  <CheckCircle2 size={16} className="text-purple-700 shrink-0" />
                   <span>
                     Sent {sendResult.amount} {sendResult.asset} to{" "}
                     <span className="font-mono">
@@ -621,7 +653,7 @@ export default function DashboardWalletPage() {
                     href={sendResult.explorerUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-emerald-800 hover:text-emerald-950 font-bold underline shrink-0"
+                    className="inline-flex items-center gap-1 text-purple-800 hover:text-purple-950 font-bold underline shrink-0"
                   >
                     <span>View on Arbiscan</span>
                     <ExternalLink size={12} />
@@ -632,12 +664,12 @@ export default function DashboardWalletPage() {
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <p className="text-[11px] text-slate-500">
-                Network gas fee is automatically sponsored via Candide ERC-4337 Paymaster. Make sure the recipient supports {activeNet?.name || "Arbitrum Sepolia"}.
+                Network gas fee is automatically sponsored. Ensure the recipient supports {activeNet?.name || "Arbitrum Sepolia"}.
               </p>
               <button
                 type="submit"
                 disabled={sending || !resolvedWallet || security.walletFrozen}
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-all shadow-sm cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition-all shadow-sm cursor-pointer shrink-0"
               >
                 {sending ? (
                   <>
@@ -655,16 +687,16 @@ export default function DashboardWalletPage() {
           </form>
         </div>
 
-        {/* Smart Wallet Anti-Theft & Recovery Security Panel */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border-2 border-slate-200/80 shadow-xs space-y-6">
+        {/* Smart Wallet Anti-Theft & Recovery Security Panel (Monochrome Purple & Slate) */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-purple-100 shadow-xs space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
             <div>
               <h2 className="text-lg font-black text-slate-950 flex items-center gap-2">
-                <ShieldCheck size={19} className="text-purple-600" />
+                <ShieldCheck size={19} className="text-purple-700" />
                 <span>Smart Wallet Security & Anti-Theft Recovery</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Protect your Smart Wallet with a 6-digit Transfer PIN, 1-click Emergency Freeze, transfer caps, and a trusted Recovery Backup Address.
+                Protect your Smart Wallet with a 6-digit Transfer PIN, Emergency Freeze, transfer cap, and Recovery Backup Address.
               </p>
             </div>
             {loadingSec && <Loader2 size={16} className="animate-spin text-slate-400" />}
@@ -674,14 +706,14 @@ export default function DashboardWalletPage() {
             <div
               className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center gap-2 ${
                 secMessage.type === "error"
-                  ? "bg-rose-50 border-rose-200 text-rose-800"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                  ? "bg-slate-900 border-slate-800 text-white"
+                  : "bg-purple-50 border-purple-200 text-purple-950"
               }`}
             >
               {secMessage.type === "error" ? (
-                <AlertCircle size={15} className="text-rose-600 shrink-0" />
+                <AlertCircle size={15} className="text-purple-300 shrink-0" />
               ) : (
-                <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                <CheckCircle2 size={15} className="text-purple-700 shrink-0" />
               )}
               <span>{secMessage.text}</span>
             </div>
@@ -693,19 +725,13 @@ export default function DashboardWalletPage() {
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                   {security.walletFrozen ? (
-                    <Lock size={15} className="text-rose-600" />
+                    <Lock size={15} className="text-purple-700" />
                   ) : (
-                    <Unlock size={15} className="text-emerald-600" />
+                    <Unlock size={15} className="text-purple-700" />
                   )}
                   <span>Emergency Wallet Freeze</span>
                 </h3>
-                <span
-                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    security.walletFrozen
-                      ? "bg-rose-100 text-rose-800 border-rose-200"
-                      : "bg-emerald-100 text-emerald-800 border-emerald-200"
-                  }`}
-                >
+                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
                   {security.walletFrozen ? "FROZEN" : "ACTIVE"}
                 </span>
               </div>
@@ -719,13 +745,13 @@ export default function DashboardWalletPage() {
                     value={unfreezeCred}
                     onChange={(e) => setUnfreezeCred(e.target.value)}
                     placeholder="Transfer PIN or Account Password"
-                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                    className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-600"
                   />
                   <button
                     type="button"
                     disabled={togglingFreeze}
                     onClick={() => handleToggleFreeze(false)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                   >
                     {togglingFreeze ? "Unfreezing..." : "Unfreeze Wallet"}
                   </button>
@@ -735,7 +761,7 @@ export default function DashboardWalletPage() {
                   type="button"
                   disabled={togglingFreeze}
                   onClick={() => handleToggleFreeze(true)}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
                   <Lock size={13} />
                   <span>{togglingFreeze ? "Freezing..." : "Freeze Wallet Now"}</span>
@@ -747,7 +773,7 @@ export default function DashboardWalletPage() {
             <form onSubmit={handleSavePin} className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <KeyRound size={15} className="text-purple-600" />
+                  <KeyRound size={15} className="text-purple-700" />
                   <span>6-Digit Transfer PIN</span>
                 </h3>
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 border border-purple-200">
@@ -762,7 +788,7 @@ export default function DashboardWalletPage() {
                   value={newPin}
                   onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
                   placeholder="New 6-digit PIN"
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-500"
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-600"
                 />
                 {security.hasPin && (
                   <input
@@ -770,14 +796,14 @@ export default function DashboardWalletPage() {
                     value={currentPinOrPass}
                     onChange={(e) => setCurrentPinOrPass(e.target.value)}
                     placeholder="Current PIN or Password"
-                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-500"
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-600"
                   />
                 )}
               </div>
               <button
                 type="submit"
                 disabled={savingPin}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
               >
                 {savingPin ? "Saving..." : security.hasPin ? "Update Transfer PIN" : "Enable Transfer PIN"}
               </button>
@@ -786,7 +812,7 @@ export default function DashboardWalletPage() {
             {/* 3. Recovery Backup Address & Transfer Limit */}
             <form onSubmit={handleSaveSettings} className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                <ShieldCheck size={15} className="text-indigo-600" />
+                <ShieldCheck size={15} className="text-purple-700" />
                 <span>Recovery Backup Address & Per-Tx Cap</span>
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -795,7 +821,7 @@ export default function DashboardWalletPage() {
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
                   placeholder="Trusted Backup 0x... Address"
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-500"
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-600"
                 />
                 <input
                   type="number"
@@ -804,7 +830,7 @@ export default function DashboardWalletPage() {
                   value={limitInput}
                   onChange={(e) => setLimitInput(e.target.value)}
                   placeholder="Max USDC per transfer"
-                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-500"
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-600"
                 />
               </div>
               {security.hasPin && (
@@ -815,7 +841,7 @@ export default function DashboardWalletPage() {
                   value={settingsPin}
                   onChange={(e) => setSettingsPin(e.target.value.replace(/\D/g, ""))}
                   placeholder="Confirm with 6-digit PIN"
-                  className="w-full sm:w-56 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-500"
+                  className="w-full sm:w-56 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:border-purple-600"
                 />
               )}
               <div>
@@ -830,27 +856,27 @@ export default function DashboardWalletPage() {
             </form>
 
             {/* 4. Emergency Recovery Sweep */}
-            <div className="p-5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
-              <h3 className="text-sm font-extrabold text-amber-950 flex items-center gap-2">
-                <RotateCcw size={15} className="text-amber-700" />
+            <div className="p-5 rounded-2xl bg-purple-50/60 border border-purple-200 space-y-3">
+              <h3 className="text-sm font-extrabold text-slate-950 flex items-center gap-2">
+                <RotateCcw size={15} className="text-purple-700" />
                 <span>Emergency Recovery Sweep (Gasless)</span>
               </h3>
-              <p className="text-xs text-amber-900/80 leading-relaxed">
-                Move 100% of available funds straight to your saved Recovery Backup Address, even while the wallet is frozen.
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Move 100% of available funds straight to your saved Recovery Backup Address, even while frozen.
               </p>
               <input
                 type="password"
                 value={sweepCred}
                 onChange={(e) => setSweepCred(e.target.value)}
                 placeholder="Verify with PIN or Account Password"
-                className="w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-amber-500"
+                className="w-full px-3.5 py-2 rounded-xl border border-purple-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-purple-600"
               />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={sweeping || !security.recoveryAddress}
                   onClick={() => handleRecoverySweep("USDC")}
-                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   {sweeping ? "Sweeping..." : "Sweep All USDC"}
                 </button>
@@ -858,7 +884,7 @@ export default function DashboardWalletPage() {
                   type="button"
                   disabled={sweeping || !security.recoveryAddress}
                   onClick={() => handleRecoverySweep("ETH")}
-                  className="px-4 py-2 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-white hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   Sweep All ETH
                 </button>
